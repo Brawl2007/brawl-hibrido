@@ -63,6 +63,7 @@ import { brawlScopeSynergyData, normalizeBrawlScopeSynergyList } from "@shared/b
 import { getBrawlScopeColagemFeita, normalizarVistaBrawlScope, getBrawlScopeMatchupCoverage, getBrawlScopeMatchupMatrix, getPublicCounterSyncSnapshot, getSourceHealth, clearImportedBrawlScope, importBrawlScopePage, limparBloqueio, persistMatchupMatricesNow, persistCaptures, syncCounterData } from "./counterSync";
 import { fetchOfficialEvents, fetchOfficialRankings, isOfficialApiConfigured } from "./brawlStarsApi";
 import { CHAVE_DA_ULTIMA_VOLTA, normalizeObservedMode, resolveObservedMapId } from "./observedMatchCollection";
+import { lerGastos } from "./cpuDoSite";
 
 
 /**
@@ -878,9 +879,11 @@ export const appRouter = router({
     status: publicProcedure.query(async () => {
       const armazenamento = await estadoDaMigracao().catch(() => ({ armazenamento: "legado" as const }));
       // O ritmo e as falhas da última volta, e a fila de jogadores à espera (v184).
-      const [ultimaVolta, lista] = await Promise.all([
+      // E o CPU grátis do dia (v195): quanto já se gastou, em quê, e quem pediu as voltas.
+      const [ultimaVolta, lista, cpu] = await Promise.all([
         getSettingFresh(CHAVE_DA_ULTIMA_VOLTA).then((texto) => (texto ? JSON.parse(texto) as Record<string, unknown> : null)).catch(() => null),
         contarJogadoresDaLista(new Date()).catch(() => null),
+        lerGastos(new Date()).catch(() => null),
       ]);
       const [config, coverage, runs] = await Promise.all([
         getObservedMatchCollectionConfig(),
@@ -903,7 +906,7 @@ export const appRouter = router({
         lastError: config?.lastError ?? null,
         coverage,
         armazenamento,
-        recolha: { ultimaVolta, lista },
+        recolha: { ultimaVolta, lista, cpu },
         runs,
         /**
          * Sem chave da API oficial não há batalhas nenhumas para recolher — e

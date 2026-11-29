@@ -41,4 +41,16 @@ describe("confirmação visível da recolha", () => {
     expect(html).toContain("Próxima volta: 150 jogadores");
     expect(html).toContain("à espera de leitura");
   });
+  it("mostra o CPU grátis do dia, em quê, e quem pediu as voltas (v195)", () => {
+    const cadencia = estadoDaCadenciaDasPartidas({ lastStatus: "success", lastStartedAt: "2026-11-29T12:00:00Z", lastCompletedAt: "2026-11-29T12:00:40Z" }, true, new Date("2026-11-29T12:05:00Z"));
+    const html = renderToStaticMarkup(createElement(EstadoDaRecolha, { cadencia, ritmo: {
+      ultimaVolta: { pedidos: 720, lidos: 716, novas: 5984, cpu: { voltaMs: 12_400, jogadores: 480, teto: 720 } },
+      cpu: { hoje: { recolha: 52_000, resumos: 20_000, cron: 0 }, voltasHoje: { vercel: 5, github: 1, outro: 0 }, orcamentoDiarioMs: 288_000 },
+    } }));
+    expect(html).toContain("12 s de CPU");
+    expect(html).toContain("só deixou ler 480 dos 720");
+    expect(html).toContain("CPU grátis de hoje: 1 min 12 s de 4 min 48 s");
+    expect(html).toContain("5 pela Vercel, 1 pelo GitHub");
+    expect(html).not.toContain("por outros pedidos");
+  });
 });

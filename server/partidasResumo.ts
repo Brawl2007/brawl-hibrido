@@ -5,7 +5,7 @@ import { getPublicRankedSnapshot } from "./rankedSync";
 import { obterTerreno } from "./terrenoDoMapa";
 import { RANKED_MAP_SOURCES } from "@shared/rankedMaps";
 import { nomeDoModo, criarResumoDasPartidas } from "@shared/partidasObservadas";
-import { percorrerPartidasParaResumo, listObservedMapsParaResumo } from "./db";
+import { getObservedMatchCollectionConfig, percorrerPartidasParaResumo, listObservedMapsParaResumo } from "./db";
 import { lerNomesDosMapas } from "./observedMatchCollection";
 import { intervaloDoRank } from "@shared/ranksDoRanked";
 import { fichaDoBrawler } from "@shared/fichaDaApi";
@@ -14,6 +14,8 @@ import type { PartidaObservada } from "@shared/partidasObservadas";
 import { waitUntil } from "@vercel/functions";
 import { lerArmazenamento } from "./migracaoCompacta";
 import { guardarResumo, lerResumoGuardado, modoDoMapa, percorrerPacotes } from "./pacotesDePartidas";
+import { INTERVALO_MINIMO_DOS_RESUMOS_MS, precisaDeRecalcular } from "@shared/orcamentoDeCpu";
+import { comecarMedidaDeCpu, cpuDesde, orcamentoDoDiaEsgotado, somarCpu } from "./cpuDoSite";
 
 export const DIAS_DE_RETENCAO = 30;
 
@@ -60,7 +62,8 @@ async function lerBatalhasDosPacotes(
 
 const paraObservada = (linha: { mapId: string; mode: string }, b: BatalhaCompacta): PartidaObservada => ({
   mapId: linha.mapId, mode: linha.mode, vencedores: b.vencedores, derrotados: b.derrotados,
-  battleTimeIso: new Date(b.t * 1000).toISOString(), todosNivel11: b.nivel11, eloMedioRank: eloDoNivel(b.rank),
+  // Em milissegundos: o peso lia de volta o texto ISO que se escrevia só para ele (v195).
+  battleTimeMs: b.t * 1000, todosNivel11: b.nivel11, eloMedioRank: eloDoNivel(b.rank),
 });
 
 type ContagemDoMapa = { mapId: string; mode: string; partidas: number };
@@ -149,13 +152,15 @@ export type ResumoDaPagina = Awaited<ReturnType<typeof calcular>>;
 /**
  * Resumos guardados, em memória e na base (v182).
  *
- * Os números só mudam a cada volta da recolha (15 minutos), mas calculá-los
- * custa segundos. Quem pede recebe o último resumo de imediato, mesmo que já
- * tenha passado a validade: o recálculo corre em segundo plano e o pedido
- * seguinte já o vê. O da base serve a primeira abertura de uma instância fria.
+ * Calculá-los custa segundos de CPU, e os números só mudam quando a recolha
+ * grava partidas novas. Quem pede recebe o último resumo de imediato; se for
+ * altura de o refazer (`precisaDeRecalcular`, v195: só depois de uma recolha
+ * nova, ou de 6 em 6 horas, e nunca com o CPU grátis do dia gasto), o recálculo
+ * corre em segundo plano e o pedido seguinte já o vê. O da base serve a
+ * primeira abertura de uma instância fria. Cada recálculo conta o CPU que
+ * gastou para o orçamento do dia (`server/cpuDoSite.ts`).
  */
-const VALIDADE_MS = 600_000;
-const ATRASO_MAXIMO_MS = 12 * 3_600_000;
+const ATRASO_MAXIMO_MS = 36 * 3_600_000;
 const TAMANHO_MAXIMO_NA_BASE = 4_000_000;
 const emMemoria = new Map<string, { em: number; valor: unknown }>();
 const emCurso = new Map<string, Promise<unknown>>();
@@ -165,24 +170,52 @@ function emSegundoPlano(trabalho: Promise<unknown>) {
   try { waitUntil(trabalho); } catch { /* fora da Vercel o trabalho corre na mesma */ }
 }
 
+/** Quando acabou a última volta da recolha; um minuto em memória por instância. */
+let ultimaRecolhaEmMemoria: { em: number; valor: number | null } | null = null;
+async function ultimaRecolhaConcluida() {
+  const agora = Date.now();
+  if (ultimaRecolhaEmMemoria && agora - ultimaRecolhaEmMemoria.em < 60_000) return ultimaRecolhaEmMemoria.valor;
+  let valor: number | null = null;
+  try {
+    const config = await getObservedMatchCollectionConfig();
+    const ms = config?.lastCompletedAt ? new Date(config.lastCompletedAt).getTime() : NaN;
+    valor = Number.isFinite(ms) ? ms : null;
+  } catch { /* sem leitura: refaz-se só pela idade */ }
+  ultimaRecolhaEmMemoria = { em: agora, valor };
+  return valor;
+}
+
 async function comResumoGuardado<T>(chave: string, calcularResumo: () => Promise<T>): Promise<T> {
   const recalcular = () => {
     const pendente = emCurso.get(chave) as Promise<T> | undefined;
     if (pendente) return pendente;
+    const medida = comecarMedidaDeCpu();
     const trabalho = calcularResumo().then(async (valor) => {
       emMemoria.set(chave, { em: Date.now(), valor });
       if (emMemoria.size > 24) emMemoria.delete(emMemoria.keys().next().value as string);
       const texto = JSON.stringify(valor);
       if (texto.length < TAMANHO_MAXIMO_NA_BASE) await guardarResumo(chave, texto).catch(() => undefined);
       return valor;
-    }).finally(() => emCurso.delete(chave));
+    }).finally(async () => {
+      emCurso.delete(chave);
+      await somarCpu("resumos", cpuDesde(medida));
+    });
     emCurso.set(chave, trabalho);
     return trabalho;
+  };
+  /** Decide em segundo plano: quem pediu não espera pela leitura do orçamento. */
+  const talvezRecalcular = (geradoEm: number) => {
+    const agora = Date.now();
+    if (agora - geradoEm < INTERVALO_MINIMO_DOS_RESUMOS_MS || emCurso.has(chave)) return;
+    emSegundoPlano((async () => {
+      const [ultimaRecolha, esgotado] = await Promise.all([ultimaRecolhaConcluida(), orcamentoDoDiaEsgotado(agora)]);
+      if (precisaDeRecalcular({ geradoEm, agora, ultimaRecolha, esgotado })) await recalcular();
+    })());
   };
   const agora = Date.now();
   const memorizado = emMemoria.get(chave) as { em: number; valor: T } | undefined;
   if (memorizado && agora - memorizado.em < ATRASO_MAXIMO_MS) {
-    if (agora - memorizado.em >= VALIDADE_MS) emSegundoPlano(recalcular());
+    talvezRecalcular(memorizado.em);
     return memorizado.valor;
   }
   const guardado = await lerResumoGuardado(chave).catch(() => null);
@@ -192,7 +225,7 @@ async function comResumoGuardado<T>(chave: string, calcularResumo: () => Promise
       try {
         const valor = JSON.parse(guardado.dados) as T;
         emMemoria.set(chave, { em: geradoEm, valor });
-        if (agora - geradoEm >= VALIDADE_MS) emSegundoPlano(recalcular());
+        talvezRecalcular(geradoEm);
         return valor;
       } catch { /* resumo ilegível: recalcula-se */ }
     }

@@ -39,7 +39,9 @@ import { avancarMigracao, DIAS_NOS_PACOTES, lerArmazenamento } from "./migracaoC
 import { compactarDiasFechados, expirarPacotes, gravarEmPacotes } from "./pacotesDePartidas";
 import { diaDaBatalha, diaMenos } from "@shared/partidasCompactas";
 import { rankDaPartida } from "@shared/ranksDoRanked";
-import { inicioDaJanelaDasPartidas, podeRecolherAgora, RECOLHA_PRESA_MS } from "@shared/agendamentoPartidas";
+import { inicioDaJanelaDasPartidas, podeRecolherAgora, proximaHoraDasPartidas, RECOLHA_PRESA_MS } from "@shared/agendamentoPartidas";
+import { cpuPorJogadorDepoisDaVolta, planoDaVolta, type OrigemDaVolta, type PlanoDaVolta } from "@shared/orcamentoDeCpu";
+import { comecarMedidaDeCpu, contarVolta, cpuDesde, guardarCpuPorJogador, lerGastos, orcamentoDiarioMs, somarCpu } from "./cpuDoSite";
 export { podeRecolherAgora } from "@shared/agendamentoPartidas";
 
 /**
@@ -257,9 +259,15 @@ async function mapWithConcurrency<T, R>(items: readonly T[], task: (item: T) => 
   return results;
 }
 
-export async function collectObservedRankedMatches(trigger: ObservedCollectionTrigger, reserva?: { startedAt: Date }) {
+export async function collectObservedRankedMatches(
+  trigger: ObservedCollectionTrigger,
+  reserva?: { startedAt: Date; plano?: PlanoDaVolta | null; origem?: OrigemDaVolta },
+) {
   let runId: number | undefined;
   const startedAt = reserva?.startedAt ?? new Date();
+  // O CPU desta volta, para o orçamento do plano grátis (v195, `shared/orcamentoDeCpu.ts`).
+  const medida = comecarMedidaDeCpu();
+  const origem = reserva?.origem ?? "outro";
   try {
     runId = await createObservedMatchCollectionRun(trigger);
     if (!reserva) await updateObservedMatchCollectionConfig({ lastStatus: "running", lastStartedAt: startedAt, lastError: null });
@@ -271,9 +279,11 @@ export async function collectObservedRankedMatches(trigger: ObservedCollectionTr
     const volta = voltaDaRecolha(startedAt);
     // O ritmo desta volta (jogadores e pedidos em simultâneo). Sem estado legível, o inicial.
     const ritmo = await (async () => lerRitmo(await getSettingFresh(CHAVE_DO_RITMO)))().catch(() => ({ ...RITMO_INICIAL }));
-    const lugaresDaLista = lugaresDaListaNaVolta(ritmo.jogadores);
+    // Quantos se leem de facto: o que o ritmo da API deixa, cortado pelo CPU que resta hoje (v195).
+    const lugaresDaVolta = Math.max(1, Math.min(ritmo.jogadores, reserva?.plano?.jogadores || ritmo.jogadores));
+    const lugaresDaLista = lugaresDaListaNaVolta(lugaresDaVolta);
     // A bola de neve (ver `bolaDeNeve.ts`). Se a lista falhar, a recolha segue só com os rankings.
-    const naAltura = await listarJogadoresNaAltura(startedAt, ritmo.jogadores).catch((erro: unknown) => {
+    const naAltura = await listarJogadoresNaAltura(startedAt, lugaresDaVolta).catch((erro: unknown) => {
       console.warn("[Partidas] Lista da bola de neve não lida:", erro instanceof Error ? erro.message : erro);
       return [] as string[];
     });
@@ -281,9 +291,9 @@ export async function collectObservedRankedMatches(trigger: ObservedCollectionTr
     const dosRankings = jogadoresDaVolta(
       listas.flat().map(player => player.tag?.trim()).filter((tag): tag is string => Boolean(tag)),
       volta,
-      ritmo.jogadores - Math.min(naAltura.length, lugaresDaLista),
+      lugaresDaVolta - Math.min(naAltura.length, lugaresDaLista),
     );
-    const escolha = escolherLeituras(dosRankings, naAltura, ritmo.jogadores, lugaresDaLista);
+    const escolha = escolherLeituras(dosRankings, naAltura, lugaresDaVolta, lugaresDaLista);
     const players = escolha.tags;
     if (!players.length) throw Object.assign(new Error("A API oficial não devolveu jogadores para a amostra."), { code: "OFFICIAL_API_NO_PLAYERS" });
 
@@ -414,15 +424,29 @@ export async function collectObservedRankedMatches(trigger: ObservedCollectionTr
     await updateObservedMatchCollectionConfig({ lastStatus: "success", lastCompletedAt: completedAt, lastError: null });
     const resumoDaBola = { lidosDaLista: escolha.daLista, lidosDosRankings: escolha.dosRankings, ...bolaDeNeve };
     // O ritmo da volta seguinte, e o que aconteceu nesta (para o painel de estado). Nunca faz falhar a volta.
-    const proximoRitmo = ajustarRitmoDaRecolha(ritmo, { pedidos: todasAsLeituras.length, limitados, falhas: naoLidos - limitados, completa: todasAsLeituras.length === players.length, podeSubir: armazenamento === "compacto" });
+    // Uma volta cortada pelo CPU não prova que a API aguenta mais: o ritmo só sobe com a volta inteira.
+    const proximoRitmo = ajustarRitmoDaRecolha(ritmo, { pedidos: todasAsLeituras.length, limitados, falhas: naoLidos - limitados, completa: todasAsLeituras.length === players.length, podeSubir: armazenamento === "compacto" && lugaresDaVolta >= ritmo.jogadores });
+    const cpuMs = cpuDesde(medida);
+    const cpuPorJogadorMs = cpuPorJogadorDepoisDaVolta(reserva?.plano?.cpuPorJogadorMs ?? null, cpuMs, todasAsLeituras.length);
+    const cpu = {
+      voltaMs: cpuMs,
+      porJogadorMs: cpuPorJogadorMs,
+      hojeMs: (reserva?.plano?.gastoHojeMs ?? 0) + cpuMs,
+      orcamentoDiarioMs: reserva?.plano?.orcamentoDiarioMs ?? orcamentoDiarioMs(),
+      jogadores: lugaresDaVolta,
+      teto: ritmo.jogadores,
+    };
     await Promise.all([
       setSetting(CHAVE_DO_RITMO, JSON.stringify(proximoRitmo)),
       setSetting(CHAVE_DA_ULTIMA_VOLTA, JSON.stringify({
-        em: completedAt.toISOString(), pedidos: players.length, lidos: logs.length, falhas: falhasPorMotivo, novas: battlesInserted, ritmo, proximoRitmo,
+        em: completedAt.toISOString(), pedidos: players.length, lidos: logs.length, falhas: falhasPorMotivo, novas: battlesInserted, ritmo, proximoRitmo, cpu, origem,
       })),
+      somarCpu("recolha", cpuMs, startedAt),
+      contarVolta(origem, startedAt),
+      guardarCpuPorJogador(cpuPorJogadorMs),
     ]).catch((erro: unknown) => console.warn("[Partidas] Ritmo não guardado:", erro instanceof Error ? erro.message : erro));
-    console.log(`[Partidas] ${logs.length} jogadores lidos (${naoLidos} sem resposta: ${JSON.stringify(falhasPorMotivo)}) · ${candidates.length} partidas Ranked · ${battlesInserted} novas · bola de neve: ${JSON.stringify(resumoDaBola)} · ritmo: ${JSON.stringify(ritmo)} → ${JSON.stringify(proximoRitmo)} · tipos: ${JSON.stringify(tiposVistos)}`);
-    return { ok: true as const, playersSampled: logs.length, rankedFound: candidates.length, battlesInserted, pairObservations, tiposVistos, niveisVistos, bolaDeNeve: resumoDaBola, armazenamento: migracao?.armazenamento ?? armazenamento, falhas: falhasPorMotivo, ritmo: proximoRitmo };
+    console.log(`[Partidas] ${logs.length} jogadores lidos (${naoLidos} sem resposta: ${JSON.stringify(falhasPorMotivo)}) · ${candidates.length} partidas Ranked · ${battlesInserted} novas · bola de neve: ${JSON.stringify(resumoDaBola)} · ritmo: ${JSON.stringify(ritmo)} → ${JSON.stringify(proximoRitmo)} · CPU: ${cpuMs} ms (${cpuPorJogadorMs ?? "?"} ms/jogador) · origem: ${origem} · tipos: ${JSON.stringify(tiposVistos)}`);
+    return { ok: true as const, playersSampled: logs.length, rankedFound: candidates.length, battlesInserted, pairObservations, tiposVistos, niveisVistos, bolaDeNeve: resumoDaBola, armazenamento: migracao?.armazenamento ?? armazenamento, falhas: falhasPorMotivo, ritmo: proximoRitmo, cpu, origem };
   } catch (error) {
     const diagnostico = diagnosticoDasPartidas(error);
     const completedAt = new Date();
@@ -431,6 +455,8 @@ export async function collectObservedRankedMatches(trigger: ObservedCollectionTr
     const registos = await Promise.allSettled([
       updateObservedMatchCollectionRun(runId ?? 0, { status: "failed", completedAt, error: diagnostico.error }),
       updateObservedMatchCollectionConfig({ lastStatus: "failed", lastCompletedAt: completedAt, lastError: diagnostico.error }),
+      // Uma volta falhada também gastou CPU.
+      somarCpu("recolha", cpuDesde(medida), startedAt),
     ]);
     console.error("[Partidas] Recolha falhou:", diagnostico.errorCode,
       registos.some((resultado) => resultado.status === "rejected") ? "Não foi possível guardar o estado da falha." : "Estado da falha guardado.");
@@ -438,10 +464,33 @@ export async function collectObservedRankedMatches(trigger: ObservedCollectionTr
   }
 }
 
-/** Uma volta por janela de 15 minutos. A base arbitra chamadas concorrentes. */
-export async function recolherSeForAltura(trigger: ObservedCollectionTrigger = "scheduled") {
+/**
+ * O plano da volta pelo CPU que resta hoje (v195). Sem leitura do orçamento, a
+ * volta corre como antes: o ritmo da API continua a mandar.
+ */
+async function planearVolta(agora: Date): Promise<PlanoDaVolta | null> {
+  try {
+    const [texto, gastos] = await Promise.all([getSettingFresh(CHAVE_DO_RITMO), lerGastos(agora)]);
+    return planoDaVolta({
+      agora, hoje: gastos.hoje, ontem: gastos.ontem, cpuPorJogadorMs: gastos.cpuPorJogadorMs,
+      teto: lerRitmo(texto).jogadores, orcamentoDiarioMs: gastos.orcamentoDiarioMs,
+    });
+  } catch (erro) {
+    console.warn("[Partidas] Orçamento de CPU não lido; a volta segue o ritmo:", erro instanceof Error ? erro.message : erro);
+    return null;
+  }
+}
+
+/** Uma volta por hora. A base arbitra chamadas concorrentes. */
+export async function recolherSeForAltura(trigger: ObservedCollectionTrigger = "scheduled", origem: OrigemDaVolta = "outro") {
   if (!isOfficialApiConfigured()) return { ok: false as const, errorCode: "OFFICIAL_API_NOT_CONFIGURED", error: "Sem chave da API oficial para recolher partidas." };
   const startedAt = new Date();
+  // Com o CPU grátis de hoje gasto, nem se reserva a hora: a chamada seguinte volta a ver.
+  const plano = await planearVolta(startedAt);
+  if (plano && plano.jogadores === 0) {
+    console.log(`[Partidas] Volta adiada pelo orçamento de CPU: ${plano.motivo}`);
+    return { ok: false as const, saltada: true as const, motivo: plano.motivo ?? "Sem CPU para uma volta nesta hora.", proximaPrevista: proximaHoraDasPartidas(startedAt).toISOString(), cpu: plano };
+  }
   let reservada: boolean;
   try {
     reservada = await reservarJanelaDasPartidas(inicioDaJanelaDasPartidas(startedAt), startedAt, new Date(startedAt.getTime() - RECOLHA_PRESA_MS));
@@ -454,10 +503,10 @@ export async function recolherSeForAltura(trigger: ObservedCollectionTrigger = "
     const config = await getObservedMatchCollectionConfig();
     const altura = podeRecolherAgora(config, startedAt);
     return { ok: false as const, saltada: true as const,
-      motivo: altura.pode ? "Outra chamada reservou esta janela de 15 minutos." : altura.motivo,
+      motivo: altura.pode ? "Outra chamada reservou esta hora." : altura.motivo,
       proximaPrevista: altura.proximaPrevista };
   }
-  return collectObservedRankedMatches(trigger, { startedAt });
+  return collectObservedRankedMatches(trigger, { startedAt, plano, origem });
 }
 
 /**

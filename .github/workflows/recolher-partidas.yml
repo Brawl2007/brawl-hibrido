@@ -1,7 +1,10 @@
-# Recolha Ranked, uma vez por hora (v190). GitHub pode atrasar ou descartar chamadas.
-# Era a cada 15 minutos e a Vercel pausou o site em 19/11/2026 por passar o
-# limite de CPU do plano Hobby: de hora a hora gasta cerca de quatro vezes menos.
-# O /api/partidas/agendar (agendador externo) já não recolhe: só esta chamada.
+# Recolha Ranked de hora a hora: RESERVA (v195).
+# Quem pede a volta é a Vercel (`schedules` no vercel.json). Este agendador ficou
+# de reserva porque o GitHub atrasa e descarta chamadas: em novembro de 2026 a
+# volta "de hora a hora" correu só uma vez a cada 5 a 9 horas. Pedirem os dois
+# na mesma hora não faz mal: só a primeira chamada de cada hora recolhe.
+# O tamanho de cada volta sai do CPU grátis que resta no dia (orcamentoDeCpu.ts):
+# a Vercel pausou o site em 19/11/2026 por passar o limite do plano Hobby.
 name: Recolher partidas Ranked
 
 on:
@@ -27,7 +30,8 @@ jobs:
           ficheiro=$(mktemp)
           trap 'rm -f "$ficheiro"' EXIT
           codigo=0
-          curl --fail-with-body --silent --show-error --max-time 240 \
+          # O User-Agent diz ao site quem pediu (o painel conta as voltas por agendador).
+          curl --fail-with-body --silent --show-error --max-time 240 --user-agent "brawl-hibrido-github-actions" \
             https://brawl-hibrido-sage.vercel.app/api/partidas/recolher --output "$ficheiro" || codigo=$?
           if [ "$codigo" -ne 0 ] && grep -q "DEPLOYMENT_DISABLED" "$ficheiro" 2>/dev/null; then
             # Site pausado pela Vercel: não é uma falha da recolha, e não vale um email por hora.
@@ -44,7 +48,8 @@ jobs:
           cat "$ficheiro"
           if jq -e '.ok == true' "$ficheiro" > /dev/null; then
             novas=$(jq -r '.battlesInserted' "$ficheiro")
-            echo "Recolha concluída: $novas partidas novas." >> "$GITHUB_STEP_SUMMARY"
+            cpu=$(jq -r '.cpu.voltaMs // "?"' "$ficheiro")
+            echo "Recolha concluída: $novas partidas novas, $cpu ms de CPU." >> "$GITHUB_STEP_SUMMARY"
           elif jq -e '.saltada == true' "$ficheiro" > /dev/null; then
             motivo=$(jq -r '.motivo' "$ficheiro")
             echo "::warning::Recolha não executada: $motivo"
