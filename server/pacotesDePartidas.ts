@@ -179,6 +179,20 @@ export async function partidasPorMapaEmPacotes() {
   return linhas.map((l) => ({ mapId: l.mapId, mode: l.mode, partidas: Number(l.total ?? 0) }));
 }
 
+/**
+ * Partidas por mapa e modo num dia (UTC), pela coluna `partidas`.
+ *
+ * Serve a rotação tirada das partidas (`shared/rotacaoObservada.ts`): conta-se
+ * sem abrir nenhum pacote, porque cada linha já sabe quantas partidas leva.
+ */
+export async function partidasPorMapaNoDia(dia: string) {
+  const ligacao = await db();
+  const linhas = await ligacao.select({ mapId: observedBattlePacks.mapId, mode: observedBattlePacks.mode, total: sum(observedBattlePacks.partidas) })
+    .from(observedBattlePacks).where(eq(observedBattlePacks.dia, dia))
+    .groupBy(observedBattlePacks.mapId, observedBattlePacks.mode);
+  return linhas.map((l) => ({ mapId: l.mapId, mode: l.mode, partidas: Number(l.total ?? 0) }));
+}
+
 /* ---- resumos guardados ---- */
 
 export async function lerResumoGuardado(chave: string) {
@@ -219,6 +233,17 @@ export async function lerLoteDasPartidasAntigas(depoisDoId: number, ateAoId: num
     .orderBy(asc(observedBattles.id));
   if (linhas.length !== ids.length) throw new Error("Leitura incompleta das partidas a migrar.");
   return { linhas, ultimoId: ids[ids.length - 1].id };
+}
+
+/** O mesmo que `partidasPorMapaNoDia`, para quem ainda guarda no formato antigo. */
+export async function partidasAntigasPorMapaNoDia(dia: string) {
+  const ligacao = await db();
+  const inicio = new Date(`${dia}T00:00:00.000Z`);
+  const fim = new Date(inicio.getTime() + 86_400_000);
+  const linhas = await ligacao.select({ mapId: observedBattles.mapId, mode: observedBattles.mode, total: count() })
+    .from(observedBattles).where(and(gte(observedBattles.battleTime, inicio), lt(observedBattles.battleTime, fim)))
+    .groupBy(observedBattles.mapId, observedBattles.mode);
+  return linhas.map((l) => ({ mapId: l.mapId, mode: l.mode, partidas: Number(l.total ?? 0) }));
 }
 
 /** Quantas partidas o histórico antigo tem desde um instante (para conferir a migração). */
