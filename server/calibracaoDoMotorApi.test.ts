@@ -1,11 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   ajustarLogistica,
-  configCalibrada,
   criarCalibracao,
   type BatalhaParaCalibrar,
 } from "@shared/calibracaoDoMotorApi";
-import { CONFIG_PADRAO } from "@shared/configDoMotorApi";
 
 /** Gerador repetível. */
 function mulberry32(semente: number) {
@@ -115,14 +113,3 @@ describe("calibração nas partidas", () => {
   });
 });
 
-describe("o preset «Calibrado»", () => {
-  it("corrige a força de counters e sinergias pelos pesos medidos, dentro de limites", () => {
-    const c = configCalibrada({ forca: 0.7, counter: 0.6, sinergia: 1.4 });
-    expect(c.forcas).toMatchObject({ counter: 0.6, counterado: 0.6, sinergia: 1.4, antiSinergia: 1.4 });
-    expect(c.forcas.hardCounter).toBe(1);
-    expect(c.picks).toEqual(CONFIG_PADRAO.picks);
-    const extremo = configCalibrada({ forca: 1, counter: 0, sinergia: 99 });
-    expect(extremo.forcas.counter).toBe(0.25);
-    expect(extremo.forcas.sinergia).toBe(4);
-  });
-});

@@ -34,7 +34,6 @@
  * Só se aplica se for aprovado: amostra suficiente e ganho real sobre o acaso.
  */
 import { calcularWinRateBayesiano } from "./amostraPequena";
-import { configDeFabrica, type ConfigDoMotorApi } from "./configDoMotorApi";
 import { calcularDeltaCounterPuro, calcularDeltaSinergiaPura, logit, sigmoid } from "./motorApiPerfeito";
 
 export type BatalhaParaCalibrar = { mapa: string; t: number; vencedores: readonly string[]; derrotados: readonly string[] };
@@ -259,17 +258,3 @@ export function criarCalibracao(opcoes: {
   return { passagem1, iniciarPassagem2, passagem2, terminar, contagens: () => ({ treino, validacao }) };
 }
 
-/** Os limites a que se aplica um peso medido: nunca menos de um quarto nem mais de quatro vezes o de fábrica. */
-const limitar = (valor: number) => Math.min(4, Math.max(0.25, valor));
-
-/**
- * O preset «Calibrado»: a configuração de fábrica com a força de counters e
- * sinergias corrigida pelo que as partidas reais mostram. Um peso 1 deixa tudo
- * como está; 0,6 corta 40%.
- */
-export function configCalibrada(pesos: PesosCalibrados): ConfigDoMotorApi {
-  const config = configDeFabrica();
-  config.forcas.counter = config.forcas.counterado = limitar(pesos.counter);
-  config.forcas.sinergia = config.forcas.antiSinergia = limitar(pesos.sinergia);
-  return config;
-}

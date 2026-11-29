@@ -1,8 +1,5 @@
 import React from "react";
-import type {
-  PareamentoLane3v3,
-  ResultadoRecomendacaoApi,
-} from "@shared/motorApiPerfeito";
+import type { PareamentoLane3v3 } from "@shared/motorApiPerfeito";
 import type { ResultadoDaCalibracao } from "@shared/calibracaoDoMotorApi";
 
 const ROTAS = [
@@ -11,26 +8,26 @@ const ROTAS = [
   { id: "Side B", nome: "Lateral Direita" },
 ] as const;
 
+/**
+ * A análise do modo «API oficial»: a chance da equipa (com a calibração diária
+ * aprovada) e as melhores lanes. A previsão das escolhas do adversário saiu na
+ * v196 com o motor que a calculava.
+ */
 export function AnaliseApi({
   lanes,
-  inimigos,
-  aberta,
-  onAlternar,
   chanceDaEquipa,
   calibracao,
 }: {
   lanes: PareamentoLane3v3[];
-  inimigos: ResultadoRecomendacaoApi[];
-  aberta: boolean;
-  onAlternar: () => void;
   /** A chance estimada da equipa com os picks já feitos; só existe com a calibração aprovada. */
   chanceDaEquipa?: { chance: number } | null;
   calibracao?: ResultadoDaCalibracao | null;
 }) {
-  const sugestoes = inimigos.filter(r => !r.bloqueado).slice(0, 6);
+  const mostraChance = Boolean(chanceDaEquipa && calibracao?.aprovada);
+  if (!mostraChance && !lanes.length) return null;
   return (
     <section className="api-analise" aria-label="Análise das partidas oficiais">
-      {chanceDaEquipa && calibracao?.aprovada && (
+      {mostraChance && chanceDaEquipa && calibracao && (
         <div className="api-chance-equipa" aria-live="polite">
           <h3>Chance da equipa</h3>
           <b>{chanceDaEquipa.chance.toFixed(1)}%</b>
@@ -39,43 +36,6 @@ export function AnaliseApi({
             {(calibracao.qualidade.acerto * 100).toFixed(1)}% (ao acaso seria 50%). Estimativa do modelo; não garante o
             resultado.
           </small>
-        </div>
-      )}
-      <button
-        type="button"
-        className="mesa-ajustes-botao"
-        aria-pressed={aberta}
-        onClick={onAlternar}
-      >
-        Visão do Inimigo
-      </button>
-      {aberta && (
-        <div aria-live="polite">
-          <h3>Possíveis escolhas do adversário</h3>
-          <p>
-            Respostas para o próximo turno dele, respeitando os picks e bans já
-            feitos.
-          </p>
-          <ol className="api-inimigos">
-            {sugestoes.map(r => (
-              <li key={r.brawlerId}>
-                <strong>{r.brawlerId}</strong>
-                <b>{r.winProbability.toFixed(1)}%</b>
-                <small>
-                  Turno {r.turnoAtual}
-                  {r.melhorAlvoInimigo
-                    ? ` · counter contra ${r.melhorAlvoInimigo}`
-                    : ""}
-                </small>
-              </li>
-            ))}
-          </ol>
-          {!sugestoes.length && (
-            <p>
-              O adversário já completou a equipa ou não há uma recomendação
-              segura disponível.
-            </p>
-          )}
         </div>
       )}
       {lanes.length > 0 && (

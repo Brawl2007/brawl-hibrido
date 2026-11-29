@@ -801,5 +801,3 @@
 .fatores-dica-par.is-conta b { color: var(--bh-positive); }
 .fatores-dica-par.is-desbonus b { color: var(--bh-negative); }
 .fatores-dica-par.is-nao b { color: var(--bh-text-dim); font-weight: 600; }
-.regras-da-api-estado { margin: 0 0 6px; padding: 6px 10px; border-left: 3px solid var(--bh-line-strong); color: var(--bh-text-muted); }
-.regras-da-api-estado.is-ativa { border-left-color: var(--bh-positive); color: var(--bh-text); }
