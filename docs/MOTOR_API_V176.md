@@ -1,5 +1,7 @@
 # Motor da API oficial — v176
 
+> **Histórico.** Este motor saiu na v196: o modo «API oficial» do Draft passou a dar só pontos base (o líder do mapa vale 100). Ver [MODO_API_V196.md](MODO_API_V196.md).
+
 Histórico da implementação inicial. A calibração atual está em [MOTOR_API_V177.md](MOTOR_API_V177.md).
 
 No Draft, ligar **API oficial** ativa o ranking em log-odds. Os motores Híbrido, PL Prodigy e MetaPick continuam disponíveis com a API desligada. Preferências personalizadas existentes são preservadas; as novas predefinições podem ser recuperadas no painel de regras.

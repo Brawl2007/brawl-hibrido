@@ -1,6 +1,6 @@
 import { criarReferenciasDoMapa } from "@shared/adequacaoAoMapa";
 import { perfisTaticosDoDraft } from "@shared/draft";
-import type { UsageWinMetricRow } from "@shared/hybridScore";
+import { calculateHybridScoresByMap, WIN_RATE_HYBRID_WEIGHT, type UsageWinMetricRow } from "@shared/hybridScore";
 import { montarDadosDoMotorApi, type DadosApiParaMotor } from "@shared/observedMatchupMatrix";
 import { calcularWinRateBayesiano } from "@shared/amostraPequena";
 import { useEffect, useMemo, useState } from "react";
@@ -103,6 +103,17 @@ export function linhasDaApi<T extends { brawler: string }>(linhas: readonly T[],
       jogosNaApi: jogos,
     };
   });
+}
+
+/**
+ * As linhas do Draft no modo API (v196): a vitória e o uso das partidas
+ * oficiais (`linhasDaApi`) e a nota base com o peso fixo do Híbrido, 70%
+ * vitória + 30% uso, igual em todos os picks. O líder do mapa nesta nota vale
+ * 100 pontos base (`rankApiEntries`, em `shared/draft.ts`). As taxas das fontes
+ * ficam vazias em `linhasDaApi`, por isso o peso do TopBrawl não entra.
+ */
+export function linhasDoDraftDaApi<T extends UsageWinMetricRow & { brawler: string }>(linhas: readonly T[], dados?: DadosDoMapaDaApi): T[] {
+  return calculateHybridScoresByMap(linhasDaApi(linhas, dados), WIN_RATE_HYBRID_WEIGHT);
 }
 
 export type PartidasDeTodosOsMapas = {

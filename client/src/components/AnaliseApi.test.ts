@@ -2,96 +2,37 @@ import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { AnaliseApi } from "./AnaliseApi";
-import { RecomendacaoApi } from "./RecomendacaoApi";
-import {
-  ranquearCandidatosApiPerfeito,
-  type ResultadoRecomendacaoApi,
-} from "@shared/motorApiPerfeito";
 beforeAll(() => vi.stubGlobal("React", React));
 afterAll(() => vi.unstubAllGlobals());
 
-const neutro = () =>
-  ranquearCandidatosApiPerfeito({
-    disponiveisIds: ["Colt", "Bull"],
-    aliadosIds: [],
-    inimigosIds: [],
-    modoDeJogo: "heist",
-    estatisticasMapa: Object.fromEntries(["Colt", "Bull"].map(brawlerId => [brawlerId, { brawlerId, jogosMapa: 1000, vitoriasMapa: 500, jogosModo: 1000, vitoriasModo: 500, taxaUsoMapa: .1 }])),
-    obterConfronto: () => undefined,
-    obterSinergia: () => undefined,
-    perfisTaticos: {},
-  })[0];
-const renderizar = (resultado: ResultadoRecomendacaoApi) =>
-  renderToStaticMarkup(
-    React.createElement(RecomendacaoApi, {
-      nome: resultado.brawlerId,
-      imagem: null,
-      resultado,
-      index: 0,
-      expanded: true,
-      locked: false,
-      onSelect: () => {},
-    })
-  );
+/*
+ * v196: a análise do modo API fica com a chance da equipa e as melhores lanes.
+ * A previsão das escolhas do adversário saiu com o motor antigo; a chance tem
+ * os testes dela em `CalibracaoNaInterface.test.ts`.
+ */
+const lanes = [
+  {
+    aliadoId: "Gus",
+    inimigoId: "Brock",
+    posicaoSugerida: "Mid" as const,
+    vantagemLogit: 0.2,
+    vantagemPercentualEstimada: 55,
+  },
+];
 
-it("oculta fatores neutros e termos internos sem inventar uma chance acima de 50%", () => {
-  const html = renderizar(neutro());
-  expect(html).toContain("50.0%");
-  expect(html).toContain("CHANCE ESTIMADA");
-  expect(html).not.toMatch(/logit|log-odds|0\.000|<dt>/i);
-  expect(html).toContain("Sem vantagem clara");
+it("mostra as três rotas com a vantagem em percentagem, sem números internos", () => {
+  const html = renderToStaticMarkup(React.createElement(AnaliseApi, { lanes }));
+  expect(html).toContain("Melhores Lanes 3v3");
+  expect(html).toContain("Gus");
+  expect(html).toContain("contra Brock");
+  for (const nome of ["Lateral Esquerda", "Meio (Mid)", "Lateral Direita"]) expect(html).toContain(nome);
+  expect(html).toContain("+5.0%");
+  expect(html).not.toContain("0.200");
 });
 
-it("mostra impactos percentuais não nulos e tags distintas para aliados, counter e riscos", () => {
-  const r = neutro();
-  r.fatoresPercentuais = {
-    ...r.fatores,
-    counterLiquidoLogit: 5.8,
-    sinergiaRealLogit: 3.2,
-    penalidadeHardCounterLogit: -3.4,
-  };
-  r.melhorAlvoInimigo = "Brock";
-  r.melhorAliado = "Gus";
-  r.alertaHardCounter = ["Mortis"];
-  r.piorRespostaFuturaInimiga = "Edgar";
-  const html = renderizar(r);
-  expect(html.match(/<dt>/g)).toHaveLength(3);
-  expect(html).toContain("+5.8%");
-  expect(html).toContain("−3.4%");
-  expect(html).toContain("Counter contra Brock");
-  expect(html).toContain("Sinergia com Gus");
-  expect(html).toContain('class="api-tag api-veto"');
-  expect(html).toContain('class="api-tag api-risco"');
-  expect(html).not.toMatch(/logit|log-odds/i);
-});
-
-it("mostra a visão inimiga apenas quando aberta e três rotas com vantagens percentuais", () => {
-  const props = {
-    lanes: [
-      {
-        aliadoId: "Gus",
-        inimigoId: "Brock",
-        posicaoSugerida: "Mid" as const,
-        vantagemLogit: 0.2,
-        vantagemPercentualEstimada: 55,
-      },
-    ],
-    inimigos: [],
-    onAlternar: () => {},
-  };
-  const aberta = renderToStaticMarkup(
-    React.createElement(AnaliseApi, { ...props, aberta: true })
-  );
-  const fechada = renderToStaticMarkup(
-    React.createElement(AnaliseApi, { ...props, aberta: false })
-  );
-  expect(aberta).toContain("Visão do Inimigo");
-  expect(aberta).toContain("Gus");
-  expect(aberta).toContain("contra Brock");
-  for (const nome of ["Lateral Esquerda", "Meio (Mid)", "Lateral Direita"])
-    expect(aberta).toContain(nome);
-  expect(aberta).toContain("+5.0%");
-  expect(aberta).not.toContain("0.200");
-  expect(aberta).toContain("Possíveis escolhas do adversário");
-  expect(fechada).not.toContain("Possíveis escolhas do adversário");
+it("já não mostra a visão do inimigo, e sem chance nem lanes não desenha nada", () => {
+  const html = renderToStaticMarkup(React.createElement(AnaliseApi, { lanes }));
+  expect(html).not.toContain("Visão do Inimigo");
+  expect(html).not.toContain("Possíveis escolhas do adversário");
+  expect(renderToStaticMarkup(React.createElement(AnaliseApi, { lanes: [] }))).toBe("");
 });

@@ -1,5 +1,7 @@
 # Interações mecânicas e proteção do próximo pick — v181
 
+> **Histórico.** Este motor saiu na v196: o modo «API oficial» do Draft passou a dar só pontos base (o líder do mapa vale 100). Ver [MODO_API_V196.md](MODO_API_V196.md).
+
 A v181 acrescenta apoio tático ao ranking da API para pares escassos e proteção antecipada de aliados. Mantém a escala Vitória/Uso corrigida na v180, os pesos 70/30 → 95/5, os priors do próprio mapa, a confiança de pares 15/25/40 e os limites de bans. Os três primeiros picks continuam ancorados na base do mapa; a participação global de counter aumenta ao longo do draft.
 
 ## Pares com poucos jogos

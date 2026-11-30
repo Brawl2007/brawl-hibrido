@@ -2,8 +2,6 @@ import React, { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { AnaliseApi } from "./AnaliseApi";
-import { PainelDoMotorApi } from "./PainelDoMotorApi";
-import { configDeFabrica } from "@shared/configDoMotorApi";
 import type { ResultadoDaCalibracao } from "@shared/calibracaoDoMotorApi";
 
 beforeAll(() => vi.stubGlobal("React", React));
@@ -18,7 +16,7 @@ const calibracao = (extra: Partial<ResultadoDaCalibracao> = {}): ResultadoDaCali
 });
 
 const analise = (props: Record<string, unknown>) =>
-  renderToStaticMarkup(createElement(AnaliseApi, { lanes: [], inimigos: [], aberta: false, onAlternar: () => {}, ...props } as never));
+  renderToStaticMarkup(createElement(AnaliseApi, { lanes: [], ...props } as never));
 
 describe("chance da equipa na análise", () => {
   it("mostra a chance e de onde vem, quando a calibração está aprovada", () => {
@@ -36,27 +34,3 @@ describe("chance da equipa na análise", () => {
   });
 });
 
-const painel = (c: ResultadoDaCalibracao | null | undefined) =>
-  renderToStaticMarkup(createElement(PainelDoMotorApi, {
-    config: configDeFabrica(), preset: "padrao", onCampo: vi.fn(), onPick: vi.fn(), onProporcao: vi.fn(), onPreset: vi.fn(), onRepor: vi.fn(),
-    calibracao: c, onCalibrar: vi.fn(),
-  }));
-
-describe("calibração no painel", () => {
-  it("mostra a qualidade medida, os pesos e o botão de aplicar", () => {
-    const html = painel(calibracao());
-    expect(html).toContain("acerta 55.3%");
-    expect(html).toContain("counter 0.60");
-    expect(html).toContain("Aplicar calibração");
-  });
-
-  it("não aprovada: diz porquê e não oferece aplicar", () => {
-    const html = painel(calibracao({ aprovada: false, motivo: "O modelo não bate o acaso nas partidas mais recentes." }));
-    expect(html).toContain("Não aprovada: O modelo não bate o acaso");
-    expect(html).not.toContain("Aplicar calibração");
-  });
-
-  it("sem resultado ainda, explica quando chega", () => {
-    expect(painel(null)).toContain("ainda sem resultado");
-  });
-});

@@ -53,14 +53,15 @@ describe("fonte observada (Só API oficial)", () => {
     expect(comPoco.synergyPoints).toBeLessThan(0);
   });
 
-  it("v170 · com a API, a dupla segue as regras da API (a regra da dupla das fontes não manda aqui)", () => {
+  it("v196 · com a API e a regra da dupla ligada (v168), só a dupla acima do normal dele conta", () => {
+    // As regras próprias da v170 saíram: volta a regra da dupla do Híbrido, como até à v169.
     definirFonteObservada(montarFonteObservada(resumo));
     const comBull = calculateDraftSignal(row("Lumi"), { allyRows: [row("Bull")], pickNumber: 4, ruleSettings: { sinergiaSoAcimaDaVitoria: 1 } }).scoreBreakdown;
     const comPoco = calculateDraftSignal(row("Lumi"), { allyRows: [row("Poco")], pickNumber: 4, ruleSettings: { sinergiaSoAcimaDaVitoria: 1 } }).scoreBreakdown;
     // Lumi com o Bull: 67,5% em 40 jogos, acima dos 37,5% dela — soma.
     expect(comBull.synergyPoints).toBeGreaterThan(0);
-    // Lumi com o Poco: 7,5% em 40 jogos — anti-sinergia, tira (como o counterado).
-    expect(comPoco.synergyPoints).toBeLessThan(0);
+    // Lumi com o Poco: abaixo do normal dela — com a regra ligada, não conta (nem tira).
+    expect(comPoco.synergyPoints).toBe(0);
   });
 
   it("desligar volta às fontes de sempre", () => {

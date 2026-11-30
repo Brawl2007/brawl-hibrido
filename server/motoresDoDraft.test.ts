@@ -221,6 +221,7 @@ describe("o Draft tem o seletor do motor", () => {
     expect(draft).toContain("<PainelDoMotor config={motorDoDraft.config} onChange={motorDoDraft.mudar} />");
     expect(draft).toContain("motor: motorDoDraft.config");
     expect(draft).toContain("dadosApi: dadosMotorApi");
-    expect(draft).toContain("Motor: <b>{fonteApi.ligada ? \"API + apoio de confrontos\" : NOMES_DOS_MOTORES[motorDoDraft.config.motor]}</b>");
+    // v196: com a API, o botão diz de onde vêm os pontos (os pontos base, com o líder do mapa a 100).
+    expect(draft).toContain("Motor: <b>{fonteApi.ligada ? \"API · pontos base (líder do mapa = 100)\" : NOMES_DOS_MOTORES[motorDoDraft.config.motor]}</b>");
   });
 });

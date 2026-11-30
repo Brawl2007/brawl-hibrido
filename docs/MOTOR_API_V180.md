@@ -1,5 +1,7 @@
 # Escala de Vitória/Uso e escassez após bans — v180
 
+> **Histórico.** Este motor saiu na v196: o modo «API oficial» do Draft passou a dar só pontos base (o líder do mapa vale 100). Ver [MODO_API_V196.md](MODO_API_V196.md).
+
 Registro da v180. A camada tática atual está documentada em [MOTOR_API_V181.md](MOTOR_API_V181.md).
 
 A v180 corrige duas distorções da v179. Os pesos por pick continuam em 70/30, 75/25, 80/20, 85/15, 90/10 e 95/5.
