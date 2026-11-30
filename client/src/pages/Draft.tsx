@@ -1,5 +1,8 @@
 import { fontesDeApoioDaApi } from "@shared/counterMatchupValue";
 import { AnaliseApi } from "@/components/AnaliseApi";
+import { InterruptoresDosPares, PainelDosPontosDaApi } from "@/components/PainelDosPontosDaApi";
+import { useRegrasDosPontosDaApi } from "@/hooks/useRegrasDosPontosDaApi";
+import { criarParesDaApi, descreverAjuste, type AjusteDaApi } from "@shared/pontosDaApi";
 import { montarDadosDoMotorApi } from "@shared/observedMatchupMatrix";
 import { calcularChanceDaEquipa, calcularMelhoresLanes3v3 } from "@shared/motorApiPerfeito";
 import { perfisTaticosDoDraft } from "@shared/draft";
@@ -1316,7 +1319,7 @@ export function DraftScoreReference({ entries, mapName, pickNumber }: { entries:
         })}
       </ol>
       <p>{entries[0]?.pontosApi
-        ? "No modo API, o 100 é o líder do mapa na nota base (70% vitória + 30% uso). Ainda não há bónus nem desbónus: os pontos finais são os pontos base."
+        ? "No modo API, o 100 é o líder do mapa na nota base (70% vitória + 30% uso). Os pontos finais somam por cima as regras do modo API."
         : "Base 100 corresponde ao melhor Score Híbrido disponível no mapa. O rank é decidido pelos Pontos Finais depois das regras contextuais do pick."}</p>
     </aside>
   );
@@ -1454,6 +1457,23 @@ function DicaDosFatores({ children, conteudo, desligada }: { children: React.Rea
   );
 }
 
+/** Os pontos de uma regra do modo API, com sinal; «0» quando o par foi visto mas não contou. */
+function somaDasRegras(ajustes: readonly AjusteDaApi[], ...regras: AjusteDaApi["regra"][]) {
+  return ajustes.reduce((soma, ajuste) => (regras.includes(ajuste.regra) ? soma + ajuste.pontos : soma), 0);
+}
+
+function pontosDoAjuste(ajuste: AjusteDaApi) {
+  return ajuste.pontos ? `${ajuste.pontos > 0 ? "+" : "−"}${Math.abs(ajuste.pontos).toFixed(2)}` : "0";
+}
+
+/** A linha curta do cartão no modo API: a base e o que as regras somaram. */
+function resumoDosAjustes(ajustes: readonly AjusteDaApi[], basePoints: number, score: number) {
+  const contam = ajustes.filter((ajuste) => ajuste.pontos);
+  if (!contam.length) return `Nota ${score.toFixed(1)} · líder do mapa = 100`;
+  const soma = contam.reduce((total, ajuste) => total + ajuste.pontos, 0);
+  return `Base ${basePoints.toFixed(2)} ${soma >= 0 ? "+" : "−"} ${Math.abs(soma).toFixed(2)} · ${contam.map((ajuste) => ajuste.rotulo).join(" · ")}`;
+}
+
 const DraftCard = memo(function DraftCard({ row, index, draftScore, basePoints, finalPoints, pontosApi, motor, signal, onSelect, locked, banned, suggestionTeam, rosterNames, activeCounterWindow, expanded }: { pontosApi?: RankedDraftEntry["pontosApi"]; expanded: boolean; row: RankedRow; index: number; draftScore: number; basePoints: number; finalPoints: number; motor?: RankedDraftEntry<RankedRow>["motor"]; signal: DraftSignal; onSelect: (name: string) => void; locked: boolean; banned: boolean; suggestionTeam: TeamId; rosterNames: string[]; activeCounterWindow: readonly string[] }) {
   const brawlerImage = brawlerImageFor(row);
   const role = inferDraftRole(row.brawler);
@@ -1496,10 +1516,17 @@ const DraftCard = memo(function DraftCard({ row, index, draftScore, basePoints, 
           ))}
         </ul>
       ) : pontosApi ? (
-        /* Modo API (v196): só a nota base, a do líder do mapa, e nada por cima. */
+        /* Modo API: a nota base, a do líder do mapa e, por cima, cada regra que somou ou tirou (v197+). */
         <ul>
           <li><span>Nota base (70% vitória + 30% uso)</span><b>{pontosApi.score.toFixed(1)}</b></li>
           <li><span>Nota do líder do mapa (= 100 pontos)</span><b>{pontosApi.scoreMaximo.toFixed(1)}</b></li>
+          {pontosApi.ajustes.map((ajuste) => (
+            <li key={`${ajuste.regra}-${ajuste.com}`} className={ajuste.pontos < 0 ? "is-desbonus" : ajuste.pontos ? "" : "is-nao"}>
+              <span>{ajuste.rotulo}</span>
+              <b>{pontosDoAjuste(ajuste)}</b>
+              <small>{ajuste.conta}</small>
+            </li>
+          ))}
         </ul>
       ) : aplicados.length ? (
         <ul>
@@ -1523,7 +1550,7 @@ const DraftCard = memo(function DraftCard({ row, index, draftScore, basePoints, 
           {paresNaDica.duplas.map((par) => <small key={`d-${par.nome}`} className={`fatores-dica-par ${par.conta ? (par.desbonus ? "is-desbonus" : "is-conta") : "is-nao"}`}><span>com {par.nome} {par.texto}</span><b>{par.efeito}</b></small>)}
         </div>
       )}
-      {pontosApi && <p className="fatores-dica-vazio">No modo API ainda não há bónus nem desbónus: as regras entram uma de cada vez.</p>}
+      {pontosApi && !pontosApi.ajustes.some((ajuste) => ajuste.pontos) && <p className="fatores-dica-vazio">Nenhum bónus nem desbónus neste momento do draft.</p>}
       {!motor && <small className={`fatores-dica-total ${ajuste > 0 ? "is-up" : ajuste < 0 ? "is-down" : ""}`}>{ajuste > 0 ? "Subiu" : ajuste < 0 ? "Desceu" : "Sem ajuste"} {ajuste >= 0 ? "+" : ""}{ajuste.toFixed(2)} pts</small>}
     </>
   );
@@ -1586,13 +1613,14 @@ const DraftCard = memo(function DraftCard({ row, index, draftScore, basePoints, 
         </>}
         {expanded && pontosApi && <>
         <small className="recommendation-factor-line">PONTOS BASE {basePoints.toFixed(2)} · NOTA {pontosApi.score.toFixed(2)} ÷ {pontosApi.scoreMaximo.toFixed(2)} × 100</small>
-        <small className="recommendation-reason-line"><Brain size={11} /> Nota base: 70% vitória + 30% uso nas partidas oficiais deste mapa, cada parte de 0 a 100 entre os brawlers do mapa. O líder do mapa vale 100 pontos. Ainda sem bónus nem desbónus.</small>
+        {pontosApi.ajustes.map((ajuste) => <small key={`${ajuste.regra}-${ajuste.com}`} className={`recommendation-factor-line ${ajuste.pontos < 0 ? "is-down" : ajuste.pontos ? "is-up" : ""}`}>{descreverAjuste(ajuste)}</small>)}
+        <small className="recommendation-reason-line"><Brain size={11} /> Nota base: 70% vitória + 30% uso nas partidas oficiais deste mapa, cada parte de 0 a 100 entre os brawlers do mapa. O líder do mapa vale 100 pontos. As regras do modo API somam por cima.</small>
         <small className="recommendation-build-line">⚡ Gadget: {build.gadget} | Star Power: {build.starPower} | Gears: {build.gears.join(", ")}</small>
         </>}
         {/* Com o PL Prodigy ou o MetaPick, de onde vieram os pontos. */}
         {motor ? <DetalhesDoMotor motor={motor} pontos={finalPoints} expanded={expanded} /> : null}
         {expanded && motor && <small className="recommendation-build-line">⚡ Gadget: {build.gadget} | Star Power: {build.starPower} | Gears: {build.gears.join(", ")}</small>}
-        {!expanded && pontosApi && <small className="pick-brief">Nota {pontosApi.score.toFixed(1)} · líder do mapa = 100</small>}
+        {!expanded && pontosApi && <small className="pick-brief">{resumoDosAjustes(pontosApi.ajustes, basePoints, pontosApi.score)}</small>}
         {!expanded && !motor && !pontosApi && <small className="pick-brief">{hasSameClassPenalty ? "⚠ Classe repetida · " : ""}{finalPoints - basePoints >= 0 ? "+" : ""}{(finalPoints - basePoints).toFixed(2)} pts ({signal.scoreBreakdown.contextualAdjustment >= 0 ? "+" : ""}{(signal.scoreBreakdown.hybridPoints ? signal.scoreBreakdown.contextualAdjustment / signal.scoreBreakdown.hybridPoints * 100 : 0).toFixed(1)}%) · {signal.decisionType}</small>}
       </span>
       <span className="recommendation-metrics"><b>{formatMetric(finalPoints, "")}</b><small>{motor ? `PONTOS · ${NOMES_DOS_MOTORES[motor.nome].toUpperCase()}` : pontosApi ? "PONTOS · API" : "PONTOS FINAIS"}</small></span>
@@ -2713,6 +2741,9 @@ export default function Draft() {
   const suggestionTeam = analysisDraftStep?.team ?? myTeam;
   const activeTeamPicks = suggestionTeam === "red" ? redPicks : bluePicks;
   const enemyPicks = suggestionTeam === "red" ? bluePicks : redPicks;
+  // v197: as linhas de ajuste do modo API e as contagens cruas dos pares (as da página «Partidas»).
+  const regrasDosPontos = useRegrasDosPontosDaApi();
+  const paresApi = useMemo(() => fonteApi.ligada ? criarParesDaApi(fonteApi.dados ?? { confrontos: [] }) : undefined, [fonteApi.ligada, fonteApi.dados]);
   const dadosMotorApi = useMemo(() => fonteApi.ligada ? montarDadosDoMotorApi(currentRows.map((r) => r.brawler), fonteApi.dados ?? { partidas: 0, brawlers: [], confrontos: [], sinergias: [] }, fontesDeApoioDaApi(selectedMap?.modeId)) : undefined, [fonteApi.ligada, fonteApi.dados, currentRows, selectedMap?.modeId, counterSnapshotVersion, liveMatchups.version]);
   const perfisApi = useMemo(() => perfisTaticosDoDraft(currentRows.map((r) => r.brawler)), [currentRows, roleVersion]);
   // A calibração do motor nas partidas reais (v185): só se mostra a chance da equipa com ela aprovada.
@@ -2721,7 +2752,7 @@ export default function Draft() {
     ? calcularChanceDaEquipa({ ...dadosMotorApi, aliadosIds: myPicks.map((r) => r.brawler), inimigosIds: opponentPicks.map((r) => r.brawler), pesos: calibracaoApi.data.pesos })
     : null, [dadosMotorApi, calibracaoApi.data, myPicks, opponentPicks]);
   const lanesApi = useMemo(() => dadosMotorApi ? calcularMelhoresLanes3v3({ ...dadosMotorApi, aliadosIds: myPicks.map((r) => r.brawler), inimigosIds: opponentPicks.map((r) => r.brawler), perfisTaticos: perfisApi }) : [], [dadosMotorApi, myPicks, opponentPicks, perfisApi]);
-  const baseRoleContext = useMemo(() => ({ dadosApi: dadosMotorApi, mapModeId: selectedMap?.modeId, mapTeams, mapName: selectedMap?.name, popularityRows: currentRows, allyRows: activeTeamPicks, enemyRows: enemyPicks, bannedNames: banNames, baseHybridTop25Names, baseHybridTop30Names, pickNumber: analysisGlobalPickNumber, completedPickCount: analysisCompletedPickCount, experimentalWeights, ruleSettings: draftRuleSettings, counterSnapshotVersion, brawlScopeReading, liveMatchupsVersion: liveMatchups.version, fonteApiVersao: fonteApi.versao, motor: motorDoDraft.config }), [dadosMotorApi, motorDoDraft.config, selectedMap?.modeId, selectedMap?.name, mapTeams, currentRows, activeTeamPicks, enemyPicks, banNames, baseHybridTop25Names, baseHybridTop30Names, analysisGlobalPickNumber, analysisCompletedPickCount, experimentalWeights, draftRuleSettings, counterSnapshotVersion, brawlScopeReading, liveMatchups.version, fonteApi.versao]);
+  const baseRoleContext = useMemo(() => ({ dadosApi: dadosMotorApi, paresApi, regrasDosPontosDaApi: regrasDosPontos.regras, mapModeId: selectedMap?.modeId, mapTeams, mapName: selectedMap?.name, popularityRows: currentRows, allyRows: activeTeamPicks, enemyRows: enemyPicks, bannedNames: banNames, baseHybridTop25Names, baseHybridTop30Names, pickNumber: analysisGlobalPickNumber, completedPickCount: analysisCompletedPickCount, experimentalWeights, ruleSettings: draftRuleSettings, counterSnapshotVersion, brawlScopeReading, liveMatchupsVersion: liveMatchups.version, fonteApiVersao: fonteApi.versao, motor: motorDoDraft.config }), [dadosMotorApi, paresApi, regrasDosPontos.regras, motorDoDraft.config, selectedMap?.modeId, selectedMap?.name, mapTeams, currentRows, activeTeamPicks, enemyPicks, banNames, baseHybridTop25Names, baseHybridTop30Names, analysisGlobalPickNumber, analysisCompletedPickCount, experimentalWeights, draftRuleSettings, counterSnapshotVersion, brawlScopeReading, liveMatchups.version, fonteApi.versao]);
   const counterWindow = useMemo(() => getDraftCounterWindow(currentRows, analysisLockedNames, "", baseRoleContext), [currentRows, analysisLockedNames, baseRoleContext]);
   const topRecommendationNames = counterWindow.topRecommendationNames;
   const activeCounterWindow = useMemo(() => topRecommendationNames.slice(0, Math.max(0, 20 - (analysisCompletedPickCount * 4))), [topRecommendationNames, analysisCompletedPickCount]);
@@ -2795,7 +2826,7 @@ export default function Draft() {
     ? `Sinergia contextual: completa a composição atual; vale ${synergyRate}% do Score de Draft no pick global ${analysisGlobalPickNumber} — ou a percentagem que a fonte publicar para o par, quando publicar.`
     : `Sinergia contextual: no pick global ${analysisGlobalPickNumber ?? 1}, vale ${synergyRate}% quando a relação literal for ativada, ou a percentagem publicada pela fonte para o par.`;
   const counterReason = fonteApi.ligada
-    ? "No modo API, o counter ainda não dá pontos: entra numa das próximas regras, a somar por cima dos pontos base."
+    ? `No modo API, o counter soma até ${regrasDosPontos.regras.counter} pontos por inimigo já escolhido: 70% vitória ajustada + 30% jogos do par, com a porta de 55% ${regrasDosPontos.regras.portaDoCounter ? "ligada" : "desligada"} e os pares do ${regrasDosPontos.regras.fonte}.`
     : enemyPicks.length
     ? `Counter contextual: a percentagem publicada de cada confronto${counterMultiplicador === 1 ? "" : `, multiplicada por ${counterMultiplicador}×`}, no pick global ${analysisGlobalPickNumber}.`
     : "Sem pick inimigo, ainda não há bónus Counter ativo; o Score Híbrido mantém-se como base.";
@@ -3160,7 +3191,7 @@ export default function Draft() {
   );
   const counterRadarEntries = useMemo(
     () => rankedDraftEntries
-      .map((entry) => ({ ...entry, signalValue: entry.signal.scoreBreakdown.counterPoints }))
+      .map((entry) => ({ ...entry, signalValue: entry.pontosApi ? somaDasRegras(entry.pontosApi.ajustes, "counter") : entry.signal.scoreBreakdown.counterPoints }))
       .filter((entry) => entry.signalValue > 0)
       .sort((left, right) => right.signalValue - left.signalValue),
     [rankedDraftEntries],
@@ -3225,6 +3256,7 @@ export default function Draft() {
             {fonteApi.ligada ? <SeletorDePeriodo className="mesa-fonte-api-periodo" dias={fonteApi.dias} onChange={fonteApi.setDias} /> : null}
             {/* O rank é o mesmo da página «Partidas»: com o mesmo filtro, os números batem. */}
             {fonteApi.ligada ? <SeletorDeRank className="mesa-fonte-api-rank" rank={fonteApi.rank} onChange={fonteApi.setRank} /> : null}
+            {fonteApi.ligada ? <InterruptoresDosPares regras={regrasDosPontos.regras} onChange={regrasDosPontos.mudar} /> : null}
             <div className="mesa-escolha" role="group" aria-label="Quem escolhe primeiro">
               <span>Começa</span>
               <button type="button" className={initialTeam === "blue" ? "is-active blue" : "blue"} aria-pressed={initialTeam === "blue"} onClick={() => handleInitialTeamChange("blue")}>Azul</button>
@@ -3387,7 +3419,8 @@ export default function Draft() {
                 {painelAberto === "sequencia" && <ScrimSetup preset={scrimPreset} initialTeam={initialTeam} myTeam={myTeam} steps={draftSequence} onPresetChange={handlePresetChange} onInitialTeamChange={handleInitialTeamChange} onMyTeamChange={setMyTeam} onStepsChange={handleCustomStepsChange} />}
                 {painelAberto === "regras" && <>
                   {hasCustomGlobalWeights && <p className="mesa-painel-nota">Este navegador usa Vitória {experimentalWeights.winRate}% / Uso {experimentalWeights.usageRate}% em todo o site. <a href="/#ranking-laboratory">Mudar</a></p>}
-                  {fonteApi.ligada ? <section className="api-analise"><h3>Pontos do modo API</h3><p>Cada brawler tem pontos base. A nota dele é 70% vitória + 30% uso nas partidas oficiais deste mapa, cada parte posta de 0 a 100 entre os brawlers do mapa, e o líder do mapa vale 100 pontos. Banir ou escolher o líder não põe o seguinte a 100.</p><p>Ainda não há bónus nem desbónus: o counter, a sinergia, os bans e o equilíbrio da equipa vão entrar um de cada vez, a somar pontos por cima.</p></section> : null}
+                  {fonteApi.ligada ? <section className="api-analise"><h3>Pontos do modo API</h3><p>Cada brawler tem pontos base. A nota dele é 70% vitória + 30% uso nas partidas oficiais deste mapa, cada parte posta de 0 a 100 entre os brawlers do mapa, e o líder do mapa vale 100 pontos. Banir ou escolher o líder não põe o seguinte a 100.</p><p>Por cima, as regras somam pontos, sem teto. Desde a v197, o counter e o counterado contra os inimigos já escolhidos: a nota de cada par é 70% vitória ajustada pelos jogos + 30% uso, e a linha diz quantos pontos vale um par perfeito.</p></section> : null}
+                  {fonteApi.ligada ? <PainelDosPontosDaApi regras={regrasDosPontos.regras} onChange={regrasDosPontos.mudar} onRepor={regrasDosPontos.repor} /> : null}
                   {fonteApi.ligada ? null : <DraftRulesPanel abertoDeInicio preference={draftRulePreference} hasCustomRules={hasCustomRules} onChange={updateDraftRulePreference} onReset={resetDraftRulePreference} reading={brawlScopeReading} onReadingChange={setBrawlScopeReadingPreference} liveCoverage={liveMatchups.coverage as Record<string, { profiles: number; pairs: number }>} liveCapturedAt={liveMatchups.capturedAt} />}
                 </>}
                 {painelAberto === "funcoes" && <DraftRoleEditor noPainel names={liveRows.map(row => row.brawler)} />}

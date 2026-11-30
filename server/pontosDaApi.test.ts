@@ -1,0 +1,221 @@
+import React, { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { rankDraftEntries, type DraftRankingContext } from "@shared/draft";
+import { calculateHybridScoresByMap, TOPBRAWL_SOURCE_WEIGHT, WIN_RATE_HYBRID_WEIGHT } from "@shared/hybridScore";
+import { montarDadosDoMotorApi } from "@shared/observedMatchupMatrix";
+import {
+  REGRAS_DOS_PONTOS_DA_API,
+  avaliarConfronto,
+  criarParesDaApi,
+  descreverAjuste,
+  normalizarRegrasDosPontosDaApi,
+  notaDoUso,
+  vitoriaAjustada,
+  type RegrasDosPontosDaApi,
+} from "@shared/pontosDaApi";
+import { InterruptoresDosPares, PainelDosPontosDaApi } from "../client/src/components/PainelDosPontosDaApi";
+
+beforeAll(() => vi.stubGlobal("React", React));
+afterAll(() => vi.unstubAllGlobals());
+
+/*
+ * v197 — counter e counterado no modo «API oficial», como o dono do site os
+ * decidiu (plano de 29/11, valores confirmados a 30/11):
+ *  - vitória ajustada: 50 + (vitória − 50) × n / (n + 30);
+ *  - nota da vitória: 50% = 0 e 65% = 100 (15 pontos percentuais);
+ *  - nota do uso: ln(n) ÷ ln(200) no mapa (ln(700) no modo), até 100;
+ *  - nota do par: 70% vitória + 30% uso;
+ *  - porta de 55% (interruptor, ligada): abaixo dela o par não conta;
+ *  - pontos SOMADOS: até 25 por counter e −25 por counterado, por inimigo.
+ */
+
+const MAPA = "Shooting Star";
+const linhas = calculateHybridScoresByMap([
+  { brawler: "Piper", map: MAPA, winRate: 58, usage: 6 },
+  { brawler: "Brock", map: MAPA, winRate: 55, usage: 9 },
+  { brawler: "Colt", map: MAPA, winRate: 54, usage: 8 },
+  { brawler: "Gale", map: MAPA, winRate: 51, usage: 4 },
+  { brawler: "Shade", map: MAPA, winRate: 50, usage: 2 },
+], WIN_RATE_HYBRID_WEIGHT, TOPBRAWL_SOURCE_WEIGHT, 0);
+const linha = (nome: string) => linhas.find((l) => l.brawler === nome)!;
+// O Piper lidera a nota base do mapa: vale 100 pontos base.
+const MAXIMO = Math.max(...linhas.map((l) => l.score!));
+const BASE_DO_BROCK = (linha("Brock").score! / MAXIMO) * 100;
+const BASE_DO_COLT = (linha("Colt").score! / MAXIMO) * 100;
+/** O counter do Brock contra o Shade: 25 × 69,2422 ÷ 100. */
+const COUNTER_DO_BROCK = 17.3105;
+
+/** Os pares vêm da API com os nomes em maiúsculas e nos dois sentidos, como em produção. */
+const confrontos = [
+  { a: "BROCK", b: "SHADE", jogos: 74, vitorias: 47 },
+  { a: "SHADE", b: "BROCK", jogos: 74, vitorias: 27 },
+  { a: "COLT", b: "SHADE", jogos: 40, vitorias: 10 },
+  { a: "SHADE", b: "COLT", jogos: 40, vitorias: 30 },
+  { a: "PIPER", b: "SHADE", jogos: 1922, vitorias: 1009 },
+  { a: "SHADE", b: "PIPER", jogos: 1922, vitorias: 913 },
+];
+const pares = criarParesDaApi({
+  confrontos,
+  // No modo, o Brock e o Shade empatam: 150 de 300.
+  priorModo: { brawlers: [], sinergias: [], confrontos: [{ a: "BROCK", b: "SHADE", jogos: 300, vitorias: 150 }] },
+});
+
+function contexto(regras: Partial<RegrasDosPontosDaApi> = {}, extra: Partial<DraftRankingContext<(typeof linhas)[number]>> = {}): DraftRankingContext<(typeof linhas)[number]> {
+  return {
+    dadosApi: montarDadosDoMotorApi(linhas.map((l) => l.brawler), { partidas: 0, brawlers: [], confrontos: [], sinergias: [] }),
+    paresApi: pares,
+    regrasDosPontosDaApi: { ...REGRAS_DOS_PONTOS_DA_API, ...regras },
+    mapName: MAPA,
+    enemyRows: [linha("Shade")],
+    pickNumber: 2,
+    completedPickCount: 1,
+    ...extra,
+  };
+}
+const ranking = (regras: Partial<RegrasDosPontosDaApi> = {}, extra: Partial<DraftRankingContext<(typeof linhas)[number]>> = {}) =>
+  rankDraftEntries(linhas, new Set(["Shade"]), "", "Todos", contexto(regras, extra));
+const de = (lista: ReturnType<typeof ranking>, nome: string) => lista.find((e) => e.row.brawler === nome)!;
+
+describe("v197 · a conta de um confronto", () => {
+  it("Brock contra Shade, 63,5% em 74 jogos: ajustada 59,6%, nota 69,2, +17,31 pontos", () => {
+    const par = avaliarConfronto({ jogos: 74, vitorias: 47 }, "mapa", true);
+    expect(par.vitoria).toBeCloseTo((47 / 74) * 100, 10);
+    expect(par.ajustada).toBeCloseTo(50 + ((47 / 74) * 100 - 50) * (74 / 104), 10);
+    expect(par.ajustada).toBeCloseTo(59.6154, 4);
+    expect(par.notaDaVitoria).toBeCloseTo(64.1026, 4);
+    expect(par.notaDoUso).toBeCloseTo((Math.log(74) / Math.log(200)) * 100, 10);
+    expect(par.notaDoUso).toBeCloseTo(81.2346, 4);
+    expect(par.nota).toBeCloseTo(69.2422, 4);
+    expect(par.passaAPorta).toBe(true);
+    expect((25 * par.nota) / 100).toBeCloseTo(17.31, 2);
+  });
+
+  it("a porta de 55%: o Piper a 52,5% em 1.922 jogos e um par de 6 jogos a 66,7% não contam com ela ligada", () => {
+    const piper = { jogos: 1922, vitorias: 1009 };
+    expect(avaliarConfronto(piper, "mapa", true)).toMatchObject({ nota: 0, passaAPorta: false });
+    // Sem a porta, o uso soma: 0,7 × 16,4 + 0,3 × 100 = 41,5.
+    const semPorta = avaliarConfronto(piper, "mapa", false);
+    expect(semPorta.ajustada).toBeCloseTo(52.459, 3);
+    expect(semPorta.nota).toBeCloseTo(0.7 * ((52.459 - 50) / 15) * 100 + 30, 2);
+    // Seis jogos a 66,7% ficam a 52,8% depois de ajustados: a porta corta.
+    expect(avaliarConfronto({ jogos: 6, vitorias: 4 }, "mapa", true).nota).toBe(0);
+    expect(vitoriaAjustada(66.6667, 6)).toBeCloseTo(52.778, 3);
+  });
+
+  it("sem a porta, um confronto que se perde dá só a parte do uso: o Colt (47,1% em 1.314 jogos) daria +7,5", () => {
+    const colt = avaliarConfronto({ jogos: 1314, vitorias: 619 }, "mapa", false);
+    expect(colt.notaDaVitoria).toBe(0);
+    expect((25 * colt.nota) / 100).toBeCloseTo(7.5, 10);
+  });
+
+  it("o uso: 0 com 1 jogo, 100 a partir de 200 jogos no mapa ou 700 no modo, em escala logarítmica", () => {
+    expect(notaDoUso(1, "mapa")).toBe(0);
+    expect(notaDoUso(0, "mapa")).toBe(0);
+    expect(notaDoUso(10, "mapa")).toBeCloseTo((Math.log(10) / Math.log(200)) * 100, 10);
+    expect(notaDoUso(200, "mapa")).toBe(100);
+    expect(notaDoUso(5000, "mapa")).toBe(100);
+    expect(notaDoUso(200, "modo")).toBeCloseTo((Math.log(200) / Math.log(700)) * 100, 10);
+    expect(notaDoUso(700, "modo")).toBe(100);
+  });
+});
+
+describe("v197 · counter e counterado no Draft", () => {
+  it("o Brock passa o Piper (o líder, 100) com o counter contra o Shade já escolhido", () => {
+    const lista = ranking();
+    expect(lista[0].row.brawler).toBe("Brock");
+    const brock = de(lista, "Brock");
+    expect(brock.basePoints).toBeCloseTo(BASE_DO_BROCK, 10);
+    expect(brock.basePoints).toBeLessThan(100);
+    expect(brock.finalPoints).toBeCloseTo(BASE_DO_BROCK + COUNTER_DO_BROCK, 3);
+    expect(brock.finalPoints).toBeGreaterThan(100);
+    expect(brock.pontosApi!.ajustes).toHaveLength(1);
+    const [counter] = brock.pontosApi!.ajustes;
+    expect(counter).toMatchObject({ regra: "counter", com: "Shade", rotulo: "Counter contra Shade" });
+    expect(descreverAjuste(counter)).toBe("Counter contra Shade: 63.5% em 74 jogos (ajustada 59.6%) · nota 69.2 → +17.31 pontos");
+    // O líder continua a ser a referência dos 100 pontos base.
+    expect(de(lista, "Piper").basePoints).toBe(100);
+    expect(de(lista, "Piper").finalPoints).toBe(100);
+  });
+
+  it("o Colt é counterado pelo Shade (75% em 40 jogos): tira pontos, com a conta do lado do Shade", () => {
+    const colt = de(ranking(), "Colt");
+    const [counterado] = colt.pontosApi!.ajustes;
+    expect(counterado).toMatchObject({ regra: "counterado", com: "Shade", rotulo: "Counterado por Shade" });
+    const nota = avaliarConfronto({ jogos: 40, vitorias: 30 }, "mapa", true).nota;
+    expect(counterado.pontos).toBeCloseTo((-25 * nota) / 100, 10);
+    expect(counterado.pontos).toBeCloseTo(-21.89, 2);
+    expect(descreverAjuste(counterado)).toBe("Counterado por Shade: Shade ganha 75.0% em 40 jogos (ajustada 64.3%) · nota 87.6 → −21.89 pontos");
+    expect(colt.finalPoints).toBeCloseTo(BASE_DO_COLT - 21.89, 2);
+  });
+
+  it("com a porta ligada, um confronto entre 45% e 55% diz que não conta e não mexe nos pontos", () => {
+    const piper = de(ranking(), "Piper");
+    expect(piper.pontosApi!.ajustes).toEqual([expect.objectContaining({ regra: "counter", com: "Shade", pontos: 0, rotulo: "Contra Shade" })]);
+    expect(piper.pontosApi!.ajustes[0].conta).toBe("52.5% em 1922 jogos (ajustada 52.5%): fora da porta de 55%, não conta");
+  });
+
+  it("sem a porta, o Piper ganha a parte do uso no counter e perde-a no counterado", () => {
+    const piper = de(ranking({ portaDoCounter: false }), "Piper");
+    const counter = piper.pontosApi!.ajustes.find((a) => a.regra === "counter")!;
+    const counterado = piper.pontosApi!.ajustes.find((a) => a.regra === "counterado")!;
+    expect(counter.pontos).toBeCloseTo((25 * avaliarConfronto({ jogos: 1922, vitorias: 1009 }, "mapa", false).nota) / 100, 10);
+    expect(counterado.pontos).toBeCloseTo(-25 * 0.3, 10);
+    expect(piper.finalPoints).toBeCloseTo(100 + counter.pontos + counterado.pontos, 10);
+  });
+
+  it("as linhas de ajuste: 0 desliga, 50 dobra; cada regra tem a sua", () => {
+    expect(de(ranking({ counter: 0 }), "Brock").finalPoints).toBeCloseTo(BASE_DO_BROCK, 10);
+    expect(de(ranking({ counter: 50 }), "Brock").finalPoints).toBeCloseTo(BASE_DO_BROCK + 2 * COUNTER_DO_BROCK, 3);
+    expect(de(ranking({ counterado: 0 }), "Colt").finalPoints).toBeCloseTo(BASE_DO_COLT, 10);
+    expect(de(ranking({ counterado: 0 }), "Brock").finalPoints).toBeCloseTo(BASE_DO_BROCK + COUNTER_DO_BROCK, 3);
+  });
+
+  it("com os pares do modo, o Brock e o Shade empatam (150 de 300) e o counter não conta", () => {
+    const brock = de(ranking({ fonte: "modo" }), "Brock");
+    expect(brock.finalPoints).toBeCloseTo(BASE_DO_BROCK, 10);
+    expect(brock.pontosApi!.ajustes[0].conta).toContain("300 jogos");
+  });
+
+  it("sem inimigos escolhidos, ou sem jogos do par, nada muda", () => {
+    const semInimigos = ranking({}, { enemyRows: [] });
+    for (const entrada of semInimigos) expect(entrada.finalPoints).toBe(entrada.basePoints);
+    // O Gale nunca jogou contra o Shade: sem jogos, sem linha no cartão.
+    expect(de(ranking(), "Gale").pontosApi!.ajustes).toEqual([]);
+  });
+});
+
+describe("v197 · as regras guardadas no navegador", () => {
+  it("valores de fábrica, limites de 0 a 50 e valores estragados", () => {
+    expect(REGRAS_DOS_PONTOS_DA_API).toMatchObject({ counter: 25, counterado: 25, portaDoCounter: true, fonte: "mapa" });
+    expect(normalizarRegrasDosPontosDaApi(undefined)).toEqual(REGRAS_DOS_PONTOS_DA_API);
+    expect(normalizarRegrasDosPontosDaApi({ counter: 80, counterado: -3, portaDoCounter: false, fonte: "modo" })).toMatchObject({ counter: 50, counterado: 0, portaDoCounter: false, fonte: "modo" });
+    expect(normalizarRegrasDosPontosDaApi({ counter: Number.NaN, fonte: "tudo", portaDoCounter: "sim" })).toMatchObject({ counter: 25, fonte: "mapa", portaDoCounter: true });
+  });
+});
+
+describe("v197 · no ecrã", () => {
+  it("a porta de 55% e a fonte dos pares estão à vista, ao lado do período e do rank", () => {
+    const html = renderToStaticMarkup(createElement(InterruptoresDosPares, { regras: REGRAS_DOS_PONTOS_DA_API, onChange: () => {} }));
+    expect(html).toContain("Porta 55%");
+    expect(html).toContain('aria-pressed="true"');
+    expect(html).toContain("Mapa");
+    expect(html).toContain("Modo");
+  });
+
+  it("o painel «Regras %» do modo API tem uma linha para o counter e outra para o counterado", () => {
+    const html = renderToStaticMarkup(createElement(PainelDosPontosDaApi, { regras: REGRAS_DOS_PONTOS_DA_API, onChange: () => {}, onRepor: () => {} }));
+    for (const texto of ["Counter", "Counterado", "Porta de 55%", "Pares do mapa"]) expect(html).toContain(texto);
+    expect(html).toContain('type="range"');
+    expect(html).toContain('max="50"');
+  });
+
+  it("o Draft dá os pares e as regras ao ranking, e mostra os interruptores e o painel com a API ligada", () => {
+    const draft = readFileSync(resolve(process.cwd(), "client/src/pages/Draft.tsx"), "utf8");
+    expect(draft).toContain("paresApi, regrasDosPontosDaApi: regrasDosPontos.regras");
+    expect(draft).toContain("<InterruptoresDosPares");
+    expect(draft).toContain("<PainelDosPontosDaApi");
+  });
+});

@@ -1,6 +1,7 @@
 import { completarPerfilMecanico } from "./estrategiaTatica";
 import type { PerfilTaticoBrawler } from "./motorApiPerfeito";
 import type { DadosDoMotorApi } from "./observedMatchupMatrix";
+import { ajustesDaApi, normalizarRegrasDosPontosDaApi, type AjusteDaApi, type ParesDaApi, type RegrasDosPontosDaApi } from "./pontosDaApi";
 import { versaoDoMotor } from "./versaoDoMotor";
 import { lerContextoDoMotor, redistribuirPesosPL, penalidadeBravosDisponiveis, partesAtivasDoPL, pontuarComMotor, type ComponentesDoCandidato, type ConfigDoMotor, type ContextoDoMotor, type MotorDoDraft } from "./motoresDoDraft";
 import { getDraftRoleOverride } from "./draftRoleOverrides";
@@ -474,6 +475,10 @@ export type DraftRankingContext<T extends DraftRow = DraftRow> = {
    * somar pontos por cima (counter, sinergia, bans) leem os pares daqui.
    */
   dadosApi?: DadosDoMotorApi;
+  /** v197: as contagens cruas dos pares (mapa e modo), para as regras do modo API. */
+  paresApi?: ParesDaApi;
+  /** v197: as linhas de ajuste e os interruptores do modo API (ver `pontosDaApi.ts`). */
+  regrasDosPontosDaApi?: Partial<RegrasDosPontosDaApi>;
 };
 
 /** Referência de Pontos Base e resultado contextual já convertido para a escala visual do Draft. */
@@ -1897,6 +1902,8 @@ export type PontosDaApi = {
   score: number;
   /** A maior nota base do mapa, que vale 100 pontos (mesmo com esse brawler banido ou escolhido). */
   scoreMaximo: number;
+  /** v197: o que as regras do modo API somaram ou tiraram, uma linha por par. */
+  ajustes: AjusteDaApi[];
 };
 
 export type RankedDraftEntry<T extends DraftRow = DraftRow> = {
@@ -2095,13 +2102,15 @@ export function perfisTaticosDoDraft(nomes: readonly string[]): Record<string, P
  * `calculateHybridScoresByMap`), e o líder do mapa vale 100 pontos base. A
  * referência é fixa: banir ou escolher o líder não põe o seguinte a 100.
  *
- * Ainda não há bónus nem desbónus: os pontos finais são os pontos base. As
- * regras seguintes vão somar pontos por cima, sem teto, e aí o 1.º da lista
- * pode passar de 100.
+ * Por cima, as regras do modo API somam pontos, sem teto (`pontosDaApi.ts`):
+ * desde a v197, o counter e o counterado contra os inimigos já escolhidos. Por
+ * isso o 1.º da lista pode passar de 100.
  */
 function rankApiEntries<T extends DraftRow>(rows: T[], locked: Set<string>, query: string, context: DraftRankingContext<T>): RankedDraftEntry<T>[] {
   const scoreMaximo = getDraftMaximumHybridScore(rows);
   const pesquisa = query.trim().toLowerCase();
+  const regras = normalizarRegrasDosPontosDaApi(context.regrasDosPontosDaApi);
+  const inimigos = (context.enemyRows ?? []).map((row) => row.brawler);
   // O sinal é o do brawler sozinho: no modo API nenhum fator do contexto conta.
   const contextoNeutro: DraftRankingContext<T> = { ...context, allyRows: [], enemyRows: [], bannedNames: [] };
   return rows
@@ -2110,11 +2119,14 @@ function rankApiEntries<T extends DraftRow>(rows: T[], locked: Set<string>, quer
     .filter((row) => !context.role || context.role === "Todas" || inferDraftRole(row.brawler) === context.role || inferDraftRole(row.brawler) === "flex")
     .map((row) => {
       const score = calculateDraftHybridScore(row);
+      const { basePoints } = calculateNormalizedDraftPoints(score, score, scoreMaximo);
+      const ajustes = context.paresApi ? ajustesDaApi({ candidato: row.brawler, inimigos, pares: context.paresApi, regras }) : [];
       return {
         row,
         draftScore: score,
-        ...calculateNormalizedDraftPoints(score, score, scoreMaximo),
-        pontosApi: { score, scoreMaximo },
+        basePoints,
+        finalPoints: ajustes.reduce((soma, ajuste) => soma + ajuste.pontos, basePoints),
+        pontosApi: { score, scoreMaximo, ajustes },
         signal: calculateDraftSignal(row, contextoNeutro, false),
         rank: 0,
       };

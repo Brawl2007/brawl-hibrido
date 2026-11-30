@@ -251,7 +251,7 @@ describe("agregação e ligação ao Draft", () => {
     });
     expect(ranking).toHaveLength(1);
     // v196: no modo API os pontos são os base (o líder do mapa vale 100), sem o motor antigo.
-    expect(ranking[0].pontosApi).toEqual({ score: 1, scoreMaximo: 1 });
+    expect(ranking[0].pontosApi).toEqual({ score: 1, scoreMaximo: 1, ajustes: [] });
     expect(ranking[0].finalPoints).toBe(100);
     expect(perfisTaticosDoDraft(["Colt"]).Colt.isWallbreaker).toBe(true);
   });

@@ -1,0 +1,199 @@
+/**
+ * Os pontos que somam por cima dos pontos base no modo «API oficial».
+ *
+ * A v196 deixou o modo API só com os pontos base: a nota de cada brawler
+ * (70% vitória + 30% uso) a dividir pela do líder do mapa, × 100. O dono do
+ * site decidiu as regras seguintes uma a uma (plano de 29/11, valores
+ * confirmados a 30/11), e cada uma soma PONTOS, não percentagens, sem teto.
+ *
+ * v197 — counter e counterado, por cada inimigo já escolhido:
+ *  - vitória ajustada: 50 + (vitória − 50) × n / (n + 30). Com poucos jogos, o
+ *    par é puxado para os 50%;
+ *  - nota da vitória: 50% vale 0 e 65% vale 100 (15 pontos percentuais);
+ *  - nota do uso: ln(n) ÷ ln(200) com os jogos do mapa, ou ln(700) com os do
+ *    modo, até 100 (cerca do 1% dos pares com mais jogos, medido a 30/11);
+ *  - nota do par: 70% a da vitória + 30% a do uso;
+ *  - porta de 55% (um interruptor, ligado por omissão): abaixo de 55% de
+ *    vitória ajustada, o par não conta. Desligada, o uso soma sempre;
+ *  - pontos: + linha do counter × nota ÷ 100 (25 por omissão), e o espelho,
+ *    − linha do counterado × nota do adversário ÷ 100.
+ *
+ * Os jogos são os crus, os mesmos que a página «Partidas» mostra (não os
+ * ponderados do modelo), para o cartão bater certo com o que se vê lá.
+ *
+ * Este ficheiro só conta: não sabe de linhas, de equipas nem de ecrã. Quem o
+ * usa é `rankApiEntries`, em `shared/draft.ts`.
+ */
+import type { DadosApiParaMotor } from "./observedMatchupMatrix";
+
+export type FonteDosPares = "mapa" | "modo";
+
+/** As linhas de ajuste e os interruptores do modo API, como ficam guardados no navegador. */
+export type RegrasDosPontosDaApi = {
+  /** Pontos de um counter perfeito (nota 100), por cada inimigo já escolhido. De 0 a 50. */
+  counter: number;
+  /** Pontos que tira um counterado perfeito, por cada inimigo já escolhido. De 0 a 50. */
+  counterado: number;
+  /** A porta de 55%: ligada, um confronto só conta com 55% ou mais de vitória ajustada. */
+  portaDoCounter: boolean;
+  /** De onde vêm os jogos dos pares: do mapa escolhido ou de todos os mapas do modo dele. */
+  fonte: FonteDosPares;
+};
+
+export const REGRAS_DOS_PONTOS_DA_API: Readonly<RegrasDosPontosDaApi> = Object.freeze({
+  counter: 25,
+  counterado: 25,
+  portaDoCounter: true,
+  fonte: "mapa",
+});
+
+/** Cada linha de ajuste vai de 0 (desliga a regra) a 50 (o dobro do valor de fábrica do counter). */
+export const LINHA_MINIMA = 0;
+export const LINHA_MAXIMA = 50;
+
+const LINHAS = ["counter", "counterado"] as const satisfies ReadonlyArray<keyof RegrasDosPontosDaApi>;
+
+/** Qualquer valor estragado volta ao de fábrica; os outros ficam dentro dos limites. */
+export function normalizarRegrasDosPontosDaApi(valor?: unknown): RegrasDosPontosDaApi {
+  const bruto = valor && typeof valor === "object" ? (valor as Record<string, unknown>) : {};
+  const regras = { ...REGRAS_DOS_PONTOS_DA_API };
+  for (const chave of LINHAS) {
+    const numero = bruto[chave];
+    if (typeof numero === "number" && Number.isFinite(numero)) regras[chave] = Math.min(LINHA_MAXIMA, Math.max(LINHA_MINIMA, numero));
+  }
+  if (typeof bruto.portaDoCounter === "boolean") regras.portaDoCounter = bruto.portaDoCounter;
+  if (bruto.fonte === "mapa" || bruto.fonte === "modo") regras.fonte = bruto.fonte;
+  return regras;
+}
+
+/** K: os jogos «imaginários» a 50% que puxam um par com poucos jogos para o meio. */
+export const JOGOS_DE_CONFIANCA = 30;
+/** Pontos percentuais acima de 50% que dão a nota máxima da vitória (65% = 100). */
+export const PP_PARA_A_NOTA_MAXIMA = 15;
+/** Os jogos do par que dão a nota máxima do uso. */
+export const JOGOS_PARA_O_USO_MAXIMO: Readonly<Record<FonteDosPares, number>> = Object.freeze({ mapa: 200, modo: 700 });
+/** A porta do counter e do counterado, em % de vitória ajustada. */
+export const PORTA_DO_COUNTER = 55;
+/** O peso da vitória na nota de um par; o resto é o uso. */
+const PESO_DA_VITORIA = 0.7;
+
+const limitar = (valor: number, minimo: number, maximo: number) => Math.min(maximo, Math.max(minimo, valor));
+
+/** A vitória (em %) puxada para 50% com `JOGOS_DE_CONFIANCA` jogos imaginários. */
+export function vitoriaAjustada(vitoria: number, jogos: number, k = JOGOS_DE_CONFIANCA) {
+  return jogos > 0 ? 50 + ((vitoria - 50) * jogos) / (jogos + k) : 50;
+}
+
+/** 0 com 50% ou menos, 100 com 65% ou mais. */
+export function notaDaVitoria(ajustada: number) {
+  return limitar((ajustada - 50) / PP_PARA_A_NOTA_MAXIMA, 0, 1) * 100;
+}
+
+/** 0 com um jogo, 100 com os jogos de `JOGOS_PARA_O_USO_MAXIMO`, em escala logarítmica. */
+export function notaDoUso(jogos: number, fonte: FonteDosPares) {
+  if (!(jogos > 1)) return 0;
+  return Math.min(1, Math.log(jogos) / Math.log(JOGOS_PARA_O_USO_MAXIMO[fonte])) * 100;
+}
+
+export type Contagem = { jogos: number; vitorias: number };
+
+export type AvaliacaoDoPar = {
+  jogos: number;
+  /** A vitória medida, em % (a da página «Partidas»). */
+  vitoria: number;
+  ajustada: number;
+  notaDaVitoria: number;
+  notaDoUso: number;
+  /** De 0 a 100. É 0 quando a porta está ligada e o par fica abaixo dela. */
+  nota: number;
+  passaAPorta: boolean;
+};
+
+/** Um confronto visto do lado de quem tem estas vitórias. */
+export function avaliarConfronto(contagem: Contagem, fonte: FonteDosPares, porta: boolean): AvaliacaoDoPar {
+  const vitoria = contagem.jogos > 0 ? (contagem.vitorias / contagem.jogos) * 100 : 50;
+  const ajustada = vitoriaAjustada(vitoria, contagem.jogos);
+  const daVitoria = notaDaVitoria(ajustada);
+  const doUso = notaDoUso(contagem.jogos, fonte);
+  const passaAPorta = ajustada >= PORTA_DO_COUNTER - 1e-9;
+  const nota = porta && !passaAPorta ? 0 : PESO_DA_VITORIA * daVitoria + (1 - PESO_DA_VITORIA) * doUso;
+  return { jogos: contagem.jogos, vitoria, ajustada, notaDaVitoria: daVitoria, notaDoUso: doUso, nota, passaAPorta };
+}
+
+/** As contagens cruas das partidas do mapa e do modo, prontas a consultar. */
+export type ParesDaApi = {
+  /** Os jogos de `a` contra `b` e as vitórias de `a`. */
+  confronto: (a: string, b: string, fonte: FonteDosPares) => Contagem | null;
+};
+
+type DadosDosPares = Pick<DadosApiParaMotor, "confrontos" | "priorModo">;
+
+/** A API escreve os nomes em maiúsculas («MR. P»); o site em «Mr. P». */
+const chave = (nome: string) => nome.toLowerCase().replace(/[^a-z0-9]/g, "");
+
+export function criarParesDaApi(dados: DadosDosPares): ParesDaApi {
+  const indexar = (lista: readonly { a: string; b: string; jogos: number; vitorias: number }[]) => {
+    const indice = new Map<string, Contagem>();
+    for (const linha of lista) indice.set(`${chave(linha.a)}:${chave(linha.b)}`, { jogos: linha.jogos, vitorias: linha.vitorias });
+    return indice;
+  };
+  const confrontos = { mapa: indexar(dados.confrontos), modo: indexar(dados.priorModo?.confrontos ?? []) };
+  return {
+    confronto(a, b, fonte) {
+      const indice = confrontos[fonte];
+      const direto = indice.get(`${chave(a)}:${chave(b)}`);
+      if (direto) return direto;
+      // Só o outro sentido: os jogos são os mesmos e as vitórias são as derrotas dele.
+      const inverso = indice.get(`${chave(b)}:${chave(a)}`);
+      return inverso ? { jogos: inverso.jogos, vitorias: inverso.jogos - inverso.vitorias } : null;
+    },
+  };
+}
+
+export type RegraDaApi = "counter" | "counterado";
+
+/** Uma linha do cartão: a regra, com quem, a conta por extenso e os pontos que somou. */
+export type AjusteDaApi = {
+  regra: RegraDaApi;
+  com: string;
+  rotulo: string;
+  conta: string;
+  pontos: number;
+};
+
+const umaCasa = (valor: number) => valor.toFixed(1);
+const comSinal = (pontos: number) => `${pontos > 0 ? "+" : pontos < 0 ? "−" : ""}${Math.abs(pontos).toFixed(2)}`;
+
+/** «Counter contra Shade: 63.5% em 74 jogos (ajustada 59.6%) · nota 69.2 → +17.31 pontos». */
+export function descreverAjuste(ajuste: AjusteDaApi) {
+  return ajuste.pontos ? `${ajuste.rotulo}: ${ajuste.conta} → ${comSinal(ajuste.pontos)} pontos` : `${ajuste.rotulo}: ${ajuste.conta}`;
+}
+
+const descreverPar = (par: AvaliacaoDoPar) => `${umaCasa(par.vitoria)}% em ${par.jogos} jogos (ajustada ${umaCasa(par.ajustada)}%)`;
+
+/**
+ * Os ajustes de um candidato. Só entram os pares com jogos; com a porta
+ * ligada e um confronto entre 45% e 55%, fica uma linha a dizer que não conta.
+ */
+export function ajustesDaApi(p: { candidato: string; inimigos: readonly string[]; pares: ParesDaApi; regras: RegrasDosPontosDaApi }): AjusteDaApi[] {
+  const { candidato, pares, regras } = p;
+  const ajustes: AjusteDaApi[] = [];
+  for (const inimigo of p.inimigos) {
+    const contagem = pares.confronto(candidato, inimigo, regras.fonte);
+    if (!contagem || contagem.jogos <= 0) continue;
+    const dele = avaliarConfronto(contagem, regras.fonte, regras.portaDoCounter);
+    const doInimigo = avaliarConfronto({ jogos: contagem.jogos, vitorias: contagem.jogos - contagem.vitorias }, regras.fonte, regras.portaDoCounter);
+    const counter = (regras.counter * dele.nota) / 100;
+    const counterado = -(regras.counterado * doInimigo.nota) / 100;
+    if (counter) {
+      ajustes.push({ regra: "counter", com: inimigo, rotulo: `Counter contra ${inimigo}`, conta: `${descreverPar(dele)} · nota ${umaCasa(dele.nota)}`, pontos: counter });
+    }
+    if (counterado) {
+      ajustes.push({ regra: "counterado", com: inimigo, rotulo: `Counterado por ${inimigo}`, conta: `${inimigo} ganha ${descreverPar(doInimigo)} · nota ${umaCasa(doInimigo.nota)}`, pontos: counterado });
+    }
+    if (!counter && !counterado && regras.portaDoCounter && !dele.passaAPorta && !doInimigo.passaAPorta) {
+      ajustes.push({ regra: "counter", com: inimigo, rotulo: `Contra ${inimigo}`, conta: `${descreverPar(dele)}: fora da porta de ${PORTA_DO_COUNTER}%, não conta`, pontos: 0 });
+    }
+  }
+  return ajustes;
+}
