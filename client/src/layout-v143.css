@@ -499,6 +499,10 @@
 .seletor-periodo-dias input { width: 48px; min-height: 26px; padding: 0 4px; border: 1px solid var(--bh-line); border-radius: 6px; background: var(--bh-surface-2); color: var(--bh-text); font-size: 13px; text-align: center; }
 .seletor-periodo-dias.is-active input { border-color: var(--bh-on-gold); }
 .mesa-fonte-api-periodo { flex: 1 1 100%; }
+/* v199: «Quero jogar», nos bans do modo API — a lista como a do mapa. */
+.mesa-fonte-api-pretendido select { min-width: 150px; max-width: 100%; min-height: 32px; padding: 0 8px; border: 0; outline: 0; appearance: none; background: transparent; color: var(--bh-text); font-size: 13px; font-weight: 700; cursor: pointer; }
+.mesa-fonte-api-pretendido select:focus-visible { outline: 2px solid var(--bh-gold); outline-offset: 1px; }
+.mesa-fonte-api-pretendido select option { background: var(--bh-surface); }
 @media (max-width: 640px) {
   /* No telemóvel o período parte em duas linhas: numa só, o campo dos dias ficava cortado à direita. */
   .seletor-periodo { flex-wrap: wrap; overflow: visible; row-gap: 2px; }

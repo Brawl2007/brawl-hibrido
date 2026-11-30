@@ -479,6 +479,10 @@ export type DraftRankingContext<T extends DraftRow = DraftRow> = {
   paresApi?: ParesDaApi;
   /** v197: as linhas de ajuste e os interruptores do modo API (ver `pontosDaApi.ts`). */
   regrasDosPontosDaApi?: Partial<RegrasDosPontosDaApi>;
+  /** v199: o turno em análise. Num ban, o modo API ordena pela ameaça ao brawler pretendido. */
+  faseDoDraft?: "ban" | "pick";
+  /** v199: o brawler que a equipa quer jogar (protegido nos bans). */
+  brawlerPretendido?: string;
 };
 
 /** Referência de Pontos Base e resultado contextual já convertido para a escala visual do Draft. */
@@ -2104,8 +2108,9 @@ export function perfisTaticosDoDraft(nomes: readonly string[]): Record<string, P
  *
  * Por cima, as regras do modo API somam pontos, sem teto (`pontosDaApi.ts`):
  * o counter e o counterado contra os inimigos já escolhidos (v197) e a
- * sinergia e a anti-sinergia com os aliados (v198). Por isso o 1.º da lista
- * pode passar de 100.
+ * sinergia e a anti-sinergia com os aliados (v198) e o alívio dos counters
+ * banidos (v199). Nos turnos de ban, a lista é a dos bans sugeridos: pontos
+ * base + a ameaça ao brawler pretendido. Por isso o 1.º pode passar de 100.
  */
 function rankApiEntries<T extends DraftRow>(rows: T[], locked: Set<string>, query: string, context: DraftRankingContext<T>): RankedDraftEntry<T>[] {
   const scoreMaximo = getDraftMaximumHybridScore(rows);
@@ -2113,16 +2118,21 @@ function rankApiEntries<T extends DraftRow>(rows: T[], locked: Set<string>, quer
   const regras = normalizarRegrasDosPontosDaApi(context.regrasDosPontosDaApi);
   const inimigos = (context.enemyRows ?? []).map((row) => row.brawler);
   const aliados = (context.allyRows ?? []).map((row) => row.brawler);
+  const banidos = Array.from(context.bannedNames ?? []);
+  const fase = context.faseDoDraft;
+  // Nos bans, o brawler que queres jogar não se bane a si próprio.
+  const pretendido = fase === "ban" ? context.brawlerPretendido?.trim().toLowerCase() : undefined;
   // O sinal é o do brawler sozinho: no modo API nenhum fator do contexto conta.
   const contextoNeutro: DraftRankingContext<T> = { ...context, allyRows: [], enemyRows: [], bannedNames: [] };
   return rows
     .filter((row) => !locked.has(row.brawler))
+    .filter((row) => !pretendido || row.brawler.toLowerCase() !== pretendido)
     .filter((row) => !pesquisa || row.brawler.toLowerCase().includes(pesquisa))
     .filter((row) => !context.role || context.role === "Todas" || inferDraftRole(row.brawler) === context.role || inferDraftRole(row.brawler) === "flex")
     .map((row) => {
       const score = calculateDraftHybridScore(row);
       const { basePoints } = calculateNormalizedDraftPoints(score, score, scoreMaximo);
-      const ajustes = context.paresApi ? ajustesDaApi({ candidato: row.brawler, aliados, inimigos, pares: context.paresApi, regras }) : [];
+      const ajustes = context.paresApi ? ajustesDaApi({ candidato: row.brawler, aliados, inimigos, banidos, fase, pretendido: context.brawlerPretendido, pares: context.paresApi, regras }) : [];
       return {
         row,
         draftScore: score,

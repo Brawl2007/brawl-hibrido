@@ -17,7 +17,7 @@ import {
   vitoriaAjustada,
   type RegrasDosPontosDaApi,
 } from "@shared/pontosDaApi";
-import { InterruptoresDosPares, PainelDosPontosDaApi } from "../client/src/components/PainelDosPontosDaApi";
+import { InterruptoresDosPares, PainelDosPontosDaApi, SeletorDoPretendido } from "../client/src/components/PainelDosPontosDaApi";
 
 beforeAll(() => vi.stubGlobal("React", React));
 afterAll(() => vi.unstubAllGlobals());
@@ -306,5 +306,67 @@ describe("v198 · sinergia e anti-sinergia", () => {
     const html = renderToStaticMarkup(createElement(PainelDosPontosDaApi, { regras: REGRAS_DOS_PONTOS_DA_API, onChange: () => {}, onRepor: () => {} }));
     expect(html).toContain("Sinergia");
     expect(html).toContain('id="pontos-api-sinergia"');
+  });
+});
+
+/*
+ * v199 — bans:
+ *  - alívio: por cada brawler banido que counteia o candidato, + linha do ban
+ *    (10) × a nota do counterado ÷ 100 (a mesma conta, com a porta de 55%);
+ *  - ban sugerido, nos turnos de ban: pontos base + linha do counter × a nota
+ *    do counter do brawler contra o que queres jogar ÷ 100. Sem brawler
+ *    pretendido, a ameaça é 0. O pretendido não aparece na lista de bans.
+ */
+describe("v199 · bans", () => {
+  const paresDosBans = criarParesDaApi({
+    confrontos: [
+      ...confrontos,
+      { a: "COLT", b: "PIPER", jogos: 80, vitorias: 60 },
+      { a: "PIPER", b: "COLT", jogos: 80, vitorias: 20 },
+    ],
+  });
+  const naMesa = (extra: Partial<DraftRankingContext<(typeof linhas)[number]>>, bloqueados: string[] = [], regras: Partial<RegrasDosPontosDaApi> = {}) =>
+    rankDraftEntries(linhas, new Set(bloqueados), "", "Todos", { ...contexto(regras, { enemyRows: [], ...extra }), paresApi: paresDosBans });
+
+  it("banir o Shade alivia o Colt, que ele counteia (75% em 40 jogos): + 10 × 87,6 ÷ 100 = +8,76", () => {
+    const colt = de(naMesa({ bannedNames: ["Shade"] }, ["Shade"]), "Colt");
+    expect(colt.pontosApi!.ajustes).toEqual([expect.objectContaining({ regra: "alivioDoBan", com: "Shade", rotulo: "Ban de Shade" })]);
+    expect(colt.pontosApi!.ajustes[0].pontos).toBeCloseTo(8.7554, 3);
+    expect(colt.finalPoints).toBeCloseTo(BASE_DO_COLT + 8.7554, 3);
+    expect(descreverAjuste(colt.pontosApi!.ajustes[0])).toBe("Ban de Shade: Shade ganhava 75.0% em 40 jogos (ajustada 64.3%) · nota 87.6 → +8.76 pontos");
+  });
+
+  it("um ban que não counteia o candidato não dá nada; a linha do ban a 0 desliga o alívio", () => {
+    const lista = naMesa({ bannedNames: ["Shade"] }, ["Shade"]);
+    // O Shade não ganha ao Brock (36,5%): não há alívio para o Brock.
+    expect(de(lista, "Brock").pontosApi!.ajustes.filter((a) => a.pontos)).toEqual([]);
+    expect(de(naMesa({ bannedNames: ["Shade"] }, ["Shade"], { ban: 0 }), "Colt").finalPoints).toBeCloseTo(BASE_DO_COLT, 10);
+  });
+
+  it("nos bans, quem counteia o brawler que queres jogar sobe: o Colt contra o Piper (75% em 80 jogos), +23,70", () => {
+    const lista = naMesa({ faseDoDraft: "ban", brawlerPretendido: "Piper", pickNumber: 1, completedPickCount: 0 });
+    expect(lista.map((e) => e.row.brawler)).not.toContain("Piper");
+    const colt = de(lista, "Colt");
+    expect(colt.pontosApi!.ajustes).toEqual([expect.objectContaining({ regra: "ameacaAoPretendido", com: "Piper", rotulo: "Ameaça a Piper" })]);
+    expect(colt.pontosApi!.ajustes[0].pontos).toBeCloseTo(23.703, 3);
+    expect(lista[0].row.brawler).toBe("Colt");
+  });
+
+  it("nos bans sem brawler pretendido, a lista é a dos pontos base", () => {
+    const lista = naMesa({ faseDoDraft: "ban", pickNumber: 1, completedPickCount: 0 });
+    for (const entrada of lista) expect(entrada.finalPoints).toBe(entrada.basePoints);
+    expect(lista[0].row.brawler).toBe("Piper");
+  });
+
+  it("o painel tem a linha do alívio do ban (10 de fábrica) e o Draft passa a fase e o pretendido ao ranking", () => {
+    expect(REGRAS_DOS_PONTOS_DA_API.ban).toBe(10);
+    const html = renderToStaticMarkup(createElement(PainelDosPontosDaApi, { regras: REGRAS_DOS_PONTOS_DA_API, onChange: () => {}, onRepor: () => {} }));
+    expect(html).toContain('id="pontos-api-ban"');
+    const seletor = renderToStaticMarkup(createElement(SeletorDoPretendido, { nomes: ["Piper", "Brock"], valor: "Piper", onChange: () => {} }));
+    expect(seletor).toContain("Quero jogar");
+    expect(seletor).toContain('<option value="Piper" selected="">Piper</option>');
+    const draft = readFileSync(resolve(process.cwd(), "client/src/pages/Draft.tsx"), "utf8");
+    expect(draft).toContain("faseDoDraft: analysisDraftStep?.kind, brawlerPretendido: pretendidoApi || undefined");
+    expect(draft).toContain("<SeletorDoPretendido");
   });
 });

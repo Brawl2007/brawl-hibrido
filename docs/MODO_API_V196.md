@@ -33,6 +33,11 @@ Por cada aliado já escolhido:
 - Sinergia: a dupla ajustada ganha 50% ou mais e rende acima do esperado. Nota da vitória = o excesso em pontos percentuais ÷ 15 (até 100); nota do par 70% vitória + 30% uso. Pontos `+ linha × nota ÷ 100` (linha de 15).
 - Anti-sinergia, o espelho: abaixo de 50% e abaixo do esperado. Tira `− linha × nota ÷ 100`, com a mesma linha.
 
-## Próximas regras
+## Regra 4: bans (v199)
 
-Bans (v199) e equilíbrio da equipa (v200), cada uma a somar pontos por cima dos pontos base.
+- Alívio: por cada brawler banido que counteia o candidato, `+ linha do ban × nota do counterado ÷ 100` (linha de 10), com a mesma conta e a mesma porta do counterado. Não diminui com os picks.
+- Ban sugerido, nos turnos de ban: `pontos base + linha do counter × nota do counter contra o brawler pretendido ÷ 100`. O brawler pretendido escolhe-se em «Quero jogar», na mesa, nos turnos de ban; sem ele a ameaça é 0, e ele não aparece na lista de bans.
+
+## Próxima regra
+
+Equilíbrio da equipa (v200), a somar pontos por cima dos pontos base.

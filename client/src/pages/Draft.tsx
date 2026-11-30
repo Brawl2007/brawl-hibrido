@@ -1,6 +1,6 @@
 import { fontesDeApoioDaApi } from "@shared/counterMatchupValue";
 import { AnaliseApi } from "@/components/AnaliseApi";
-import { InterruptoresDosPares, PainelDosPontosDaApi } from "@/components/PainelDosPontosDaApi";
+import { InterruptoresDosPares, PainelDosPontosDaApi, SeletorDoPretendido } from "@/components/PainelDosPontosDaApi";
 import { useRegrasDosPontosDaApi } from "@/hooks/useRegrasDosPontosDaApi";
 import { criarParesDaApi, descreverAjuste, type AjusteDaApi } from "@shared/pontosDaApi";
 import { montarDadosDoMotorApi } from "@shared/observedMatchupMatrix";
@@ -2743,6 +2743,8 @@ export default function Draft() {
   const enemyPicks = suggestionTeam === "red" ? bluePicks : redPicks;
   // v197: as linhas de ajuste do modo API e as contagens cruas dos pares (as da página «Partidas»).
   const regrasDosPontos = useRegrasDosPontosDaApi();
+  // v199: nos bans, o brawler que a equipa quer jogar (quem o counteia sobe na lista de bans).
+  const [pretendidoApi, setPretendidoApi] = useState("");
   const paresApi = useMemo(() => fonteApi.ligada ? criarParesDaApi(fonteApi.dados ?? { confrontos: [] }) : undefined, [fonteApi.ligada, fonteApi.dados]);
   const dadosMotorApi = useMemo(() => fonteApi.ligada ? montarDadosDoMotorApi(currentRows.map((r) => r.brawler), fonteApi.dados ?? { partidas: 0, brawlers: [], confrontos: [], sinergias: [] }, fontesDeApoioDaApi(selectedMap?.modeId)) : undefined, [fonteApi.ligada, fonteApi.dados, currentRows, selectedMap?.modeId, counterSnapshotVersion, liveMatchups.version]);
   const perfisApi = useMemo(() => perfisTaticosDoDraft(currentRows.map((r) => r.brawler)), [currentRows, roleVersion]);
@@ -2752,7 +2754,7 @@ export default function Draft() {
     ? calcularChanceDaEquipa({ ...dadosMotorApi, aliadosIds: myPicks.map((r) => r.brawler), inimigosIds: opponentPicks.map((r) => r.brawler), pesos: calibracaoApi.data.pesos })
     : null, [dadosMotorApi, calibracaoApi.data, myPicks, opponentPicks]);
   const lanesApi = useMemo(() => dadosMotorApi ? calcularMelhoresLanes3v3({ ...dadosMotorApi, aliadosIds: myPicks.map((r) => r.brawler), inimigosIds: opponentPicks.map((r) => r.brawler), perfisTaticos: perfisApi }) : [], [dadosMotorApi, myPicks, opponentPicks, perfisApi]);
-  const baseRoleContext = useMemo(() => ({ dadosApi: dadosMotorApi, paresApi, regrasDosPontosDaApi: regrasDosPontos.regras, mapModeId: selectedMap?.modeId, mapTeams, mapName: selectedMap?.name, popularityRows: currentRows, allyRows: activeTeamPicks, enemyRows: enemyPicks, bannedNames: banNames, baseHybridTop25Names, baseHybridTop30Names, pickNumber: analysisGlobalPickNumber, completedPickCount: analysisCompletedPickCount, experimentalWeights, ruleSettings: draftRuleSettings, counterSnapshotVersion, brawlScopeReading, liveMatchupsVersion: liveMatchups.version, fonteApiVersao: fonteApi.versao, motor: motorDoDraft.config }), [dadosMotorApi, paresApi, regrasDosPontos.regras, motorDoDraft.config, selectedMap?.modeId, selectedMap?.name, mapTeams, currentRows, activeTeamPicks, enemyPicks, banNames, baseHybridTop25Names, baseHybridTop30Names, analysisGlobalPickNumber, analysisCompletedPickCount, experimentalWeights, draftRuleSettings, counterSnapshotVersion, brawlScopeReading, liveMatchups.version, fonteApi.versao]);
+  const baseRoleContext = useMemo(() => ({ dadosApi: dadosMotorApi, paresApi, regrasDosPontosDaApi: regrasDosPontos.regras, faseDoDraft: analysisDraftStep?.kind, brawlerPretendido: pretendidoApi || undefined, mapModeId: selectedMap?.modeId, mapTeams, mapName: selectedMap?.name, popularityRows: currentRows, allyRows: activeTeamPicks, enemyRows: enemyPicks, bannedNames: banNames, baseHybridTop25Names, baseHybridTop30Names, pickNumber: analysisGlobalPickNumber, completedPickCount: analysisCompletedPickCount, experimentalWeights, ruleSettings: draftRuleSettings, counterSnapshotVersion, brawlScopeReading, liveMatchupsVersion: liveMatchups.version, fonteApiVersao: fonteApi.versao, motor: motorDoDraft.config }), [dadosMotorApi, paresApi, regrasDosPontos.regras, analysisDraftStep?.kind, pretendidoApi, motorDoDraft.config, selectedMap?.modeId, selectedMap?.name, mapTeams, currentRows, activeTeamPicks, enemyPicks, banNames, baseHybridTop25Names, baseHybridTop30Names, analysisGlobalPickNumber, analysisCompletedPickCount, experimentalWeights, draftRuleSettings, counterSnapshotVersion, brawlScopeReading, liveMatchups.version, fonteApi.versao]);
   const counterWindow = useMemo(() => getDraftCounterWindow(currentRows, analysisLockedNames, "", baseRoleContext), [currentRows, analysisLockedNames, baseRoleContext]);
   const topRecommendationNames = counterWindow.topRecommendationNames;
   const activeCounterWindow = useMemo(() => topRecommendationNames.slice(0, Math.max(0, 20 - (analysisCompletedPickCount * 4))), [topRecommendationNames, analysisCompletedPickCount]);
@@ -3257,6 +3259,7 @@ export default function Draft() {
             {/* O rank é o mesmo da página «Partidas»: com o mesmo filtro, os números batem. */}
             {fonteApi.ligada ? <SeletorDeRank className="mesa-fonte-api-rank" rank={fonteApi.rank} onChange={fonteApi.setRank} /> : null}
             {fonteApi.ligada ? <InterruptoresDosPares regras={regrasDosPontos.regras} onChange={regrasDosPontos.mudar} /> : null}
+            {fonteApi.ligada && analysisDraftStep?.kind === "ban" ? <SeletorDoPretendido nomes={currentRows.filter((row) => !analysisLockedNames.has(row.brawler)).map((row) => row.brawler).sort((a, b) => a.localeCompare(b))} valor={pretendidoApi} onChange={setPretendidoApi} /> : null}
             <div className="mesa-escolha" role="group" aria-label="Quem escolhe primeiro">
               <span>Começa</span>
               <button type="button" className={initialTeam === "blue" ? "is-active blue" : "blue"} aria-pressed={initialTeam === "blue"} onClick={() => handleInitialTeamChange("blue")}>Azul</button>

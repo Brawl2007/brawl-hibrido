@@ -30,11 +30,28 @@ export function InterruptoresDosPares({ regras, onChange }: Props) {
 }
 
 /**
+ * Nos turnos de ban do modo API: o brawler que queres jogar. Quem o counteia
+ * sobe na lista de bans (a linha do counter dá os pontos da ameaça).
+ */
+export function SeletorDoPretendido({ nomes, valor, onChange }: { nomes: readonly string[]; valor: string; onChange: (nome: string) => void }) {
+  const opcoes = valor && !nomes.includes(valor) ? [valor, ...nomes] : nomes;
+  return (
+    <label className="partidas-grupo mesa-fonte-api-pretendido" title="Quem counteia o brawler que queres jogar sobe na lista de bans.">
+      <span>Quero jogar</span>
+      <select value={valor} onChange={(evento) => onChange(evento.target.value)}>
+        <option value="">Ninguém em especial</option>
+        {opcoes.map((nome) => <option key={nome} value={nome}>{nome}</option>)}
+      </select>
+    </label>
+  );
+}
+
+/**
  * As linhas de ajuste do modo API, no painel «Regras %». Cada linha dá os
  * pontos de um par perfeito (nota 100); 0 desliga a regra.
  */
 export function PainelDosPontosDaApi({ regras, onChange, onRepor }: Props & { onRepor: () => void }) {
-  const barra = (chave: "counter" | "counterado" | "sinergia", nome: string, ajuda: string) => (
+  const barra = (chave: "counter" | "counterado" | "sinergia" | "ban", nome: string, ajuda: string) => (
     <Barra id={`pontos-api-${chave}`} nome={nome} ajuda={ajuda} valor={regras[chave]} min={LINHA_MINIMA} max={LINHA_MAXIMA} passo={1} sufixo=" pts" onChange={(valor) => onChange({ [chave]: valor })} />
   );
   return (
@@ -48,6 +65,7 @@ export function PainelDosPontosDaApi({ regras, onChange, onRepor }: Props & { on
         {barra("counter", "Counter", "Pontos de um counter perfeito, por cada inimigo já escolhido.")}
         {barra("counterado", "Counterado", "Pontos que tira um inimigo já escolhido que counteia este brawler na perfeição.")}
         {barra("sinergia", "Sinergia", "Pontos de uma dupla perfeita com um aliado já escolhido; a mesma linha tira na anti-sinergia.")}
+        {barra("ban", "Alívio do ban", "Pontos por cada counter perfeito deste brawler que foi banido.")}
       </div>
       <div className="partidas-grupo" role="group" aria-label={`Porta de ${PORTA_DO_COUNTER}%`}>
         <span>Porta de {PORTA_DO_COUNTER}%</span>

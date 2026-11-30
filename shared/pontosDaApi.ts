@@ -28,6 +28,14 @@
  *  - anti-sinergia, o espelho: abaixo de 50% E abaixo do esperado; tira
  *    − linha da sinergia × nota ÷ 100.
  *
+ * v199 — bans:
+ *  - alívio: por cada brawler banido que counteia o candidato, + linha do ban
+ *    × a nota do counterado ÷ 100 (10 por omissão; a mesma conta e a mesma
+ *    porta do counterado). Não diminui com os picks (o plano deixou-o em aberto);
+ *  - ban sugerido, nos turnos de ban: pontos base + linha do counter × a nota
+ *    do counter do brawler contra o que queres jogar ÷ 100. Sem brawler
+ *    pretendido, a ameaça é 0, e o pretendido não entra na lista de bans.
+ *
  * Os jogos são os crus, os mesmos que a página «Partidas» mostra (não os
  * ponderados do modelo), para o cartão bater certo com o que se vê lá.
  *
@@ -46,6 +54,8 @@ export type RegrasDosPontosDaApi = {
   counterado: number;
   /** v198: pontos de uma sinergia perfeita (e os que tira uma anti-sinergia), por cada aliado. De 0 a 50. */
   sinergia: number;
+  /** v199: pontos de alívio por cada counter perfeito banido. De 0 a 50. */
+  ban: number;
   /** A porta de 55%: ligada, um confronto só conta com 55% ou mais de vitória ajustada. */
   portaDoCounter: boolean;
   /** De onde vêm os jogos dos pares: do mapa escolhido ou de todos os mapas do modo dele. */
@@ -56,6 +66,7 @@ export const REGRAS_DOS_PONTOS_DA_API: Readonly<RegrasDosPontosDaApi> = Object.f
   counter: 25,
   counterado: 25,
   sinergia: 15,
+  ban: 10,
   portaDoCounter: true,
   fonte: "mapa",
 });
@@ -64,7 +75,7 @@ export const REGRAS_DOS_PONTOS_DA_API: Readonly<RegrasDosPontosDaApi> = Object.f
 export const LINHA_MINIMA = 0;
 export const LINHA_MAXIMA = 50;
 
-const LINHAS = ["counter", "counterado", "sinergia"] as const satisfies ReadonlyArray<keyof RegrasDosPontosDaApi>;
+const LINHAS = ["counter", "counterado", "sinergia", "ban"] as const satisfies ReadonlyArray<keyof RegrasDosPontosDaApi>;
 
 /** Qualquer valor estragado volta ao de fábrica; os outros ficam dentro dos limites. */
 export function normalizarRegrasDosPontosDaApi(valor?: unknown): RegrasDosPontosDaApi {
@@ -224,7 +235,7 @@ export function criarParesDaApi(dados: DadosDosPares): ParesDaApi {
   };
 }
 
-export type RegraDaApi = "counter" | "counterado" | "sinergia" | "antiSinergia";
+export type RegraDaApi = "counter" | "counterado" | "sinergia" | "antiSinergia" | "alivioDoBan" | "ameacaAoPretendido";
 
 /** Uma linha do cartão: a regra, com quem, a conta por extenso e os pontos que somou. */
 export type AjusteDaApi = {
@@ -249,9 +260,31 @@ const descreverPar = (par: AvaliacaoDoPar) => `${umaCasa(par.vitoria)}% em ${par
  * Os ajustes de um candidato. Só entram os pares com jogos; com a porta
  * ligada e um confronto entre 45% e 55%, fica uma linha a dizer que não conta.
  */
-export function ajustesDaApi(p: { candidato: string; aliados?: readonly string[]; inimigos: readonly string[]; pares: ParesDaApi; regras: RegrasDosPontosDaApi }): AjusteDaApi[] {
+export function ajustesDaApi(p: {
+  candidato: string;
+  aliados?: readonly string[];
+  inimigos: readonly string[];
+  /** v199: os brawlers banidos (pelas duas equipas). */
+  banidos?: readonly string[];
+  /** v199: num turno de ban, só conta a ameaça ao brawler pretendido. */
+  fase?: "ban" | "pick";
+  pretendido?: string;
+  pares: ParesDaApi;
+  regras: RegrasDosPontosDaApi;
+}): AjusteDaApi[] {
   const { candidato, pares, regras } = p;
   const ajustes: AjusteDaApi[] = [];
+  if (p.fase === "ban") {
+    if (!p.pretendido || chave(p.pretendido) === chave(candidato)) return ajustes;
+    const contagem = pares.confronto(candidato, p.pretendido, regras.fonte);
+    if (!contagem || contagem.jogos <= 0) return ajustes;
+    const ameaca = avaliarConfronto(contagem, regras.fonte, regras.portaDoCounter);
+    const pontos = (regras.counter * ameaca.nota) / 100;
+    ajustes.push(pontos
+      ? { regra: "ameacaAoPretendido", com: p.pretendido, rotulo: `Ameaça a ${p.pretendido}`, conta: `${descreverPar(ameaca)} contra ${p.pretendido} · nota ${umaCasa(ameaca.nota)}`, pontos }
+      : { regra: "ameacaAoPretendido", com: p.pretendido, rotulo: `Contra ${p.pretendido}`, conta: `${descreverPar(ameaca)}: não ameaça o teu pick`, pontos: 0 });
+    return ajustes;
+  }
   for (const inimigo of p.inimigos) {
     const contagem = pares.confronto(candidato, inimigo, regras.fonte);
     if (!contagem || contagem.jogos <= 0) continue;
@@ -278,6 +311,14 @@ export function ajustesDaApi(p: { candidato: string; aliados?: readonly string[]
     if (pontos > 0) ajustes.push({ regra: "sinergia", com: aliado, rotulo: `Sinergia com ${aliado}`, conta: `${conta} · nota ${umaCasa(dupla.nota)}`, pontos });
     else if (pontos < 0) ajustes.push({ regra: "antiSinergia", com: aliado, rotulo: `Anti-sinergia com ${aliado}`, conta: `${conta} · nota ${umaCasa(dupla.nota)}`, pontos });
     else if (!dupla.sentido) ajustes.push({ regra: "sinergia", com: aliado, rotulo: `Com ${aliado}`, conta: `${conta}: não conta`, pontos: 0 });
+  }
+  for (const banido of p.banidos ?? []) {
+    if (chave(banido) === chave(candidato)) continue;
+    const contagem = pares.confronto(banido, candidato, regras.fonte);
+    if (!contagem || contagem.jogos <= 0) continue;
+    const doBanido = avaliarConfronto(contagem, regras.fonte, regras.portaDoCounter);
+    const pontos = (regras.ban * doBanido.nota) / 100;
+    if (pontos) ajustes.push({ regra: "alivioDoBan", com: banido, rotulo: `Ban de ${banido}`, conta: `${banido} ganhava ${descreverPar(doBanido)} · nota ${umaCasa(doBanido.nota)}`, pontos });
   }
   return ajustes;
 }
