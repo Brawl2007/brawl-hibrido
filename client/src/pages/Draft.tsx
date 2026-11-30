@@ -5,8 +5,8 @@ import { calcularChanceDaEquipa, calcularMelhoresLanes3v3 } from "@shared/motorA
 import { perfisTaticosDoDraft } from "@shared/draft";
 import { Retrato } from "@/components/Retrato";
 import * as DicaPrimitiva from "@radix-ui/react-tooltip";
-import { calculateHybridScoresByMap, WIN_RATE_HYBRID_WEIGHT } from "@shared/hybridScore";
-import { linhasDaApi, useFonteApi } from "@/hooks/useFonteApi";
+import { calculateHybridScoresByMap } from "@shared/hybridScore";
+import { linhasDoDraftDaApi, useFonteApi } from "@/hooks/useFonteApi";
 import { SeletorDePeriodo } from "@/components/SeletorDePeriodo";
 import { BotaoApiOficial } from "@/components/BotaoApiOficial";
 import { NOMES_DOS_MOTORES, PainelDoMotor } from "@/components/PainelDoMotor";
@@ -140,6 +140,8 @@ type ContextualDraftScoreEntry = {
   draftScore: number;
   basePoints: number;
   finalPoints: number;
+  /** Só no modo «API oficial»: a conta dos pontos base (v196). */
+  pontosApi?: RankedDraftEntry["pontosApi"];
   openingBonusActive: boolean;
 };
 
@@ -198,6 +200,15 @@ export function getActiveDraftBonuses(signal: DraftSignal, role: ReturnType<type
       : `exceção tática: ${openingEligibility} · Pick ${signal.scoreBreakdown.counterBonusPick}`
     : undefined;
   const counterMultiplier = signal.scoreBreakdown.counterPickMultiplier ?? 1;
+  /*
+   * Com a API ligada, as duplas vêm das partidas (v157): o chip diz isso e com
+   * quem, com a percentagem de cada par. A soma pode ser negativa — é a
+   * anti-sinergia, que tira pontos e tem o seu chip (como o counterado).
+   */
+  const duplasDaApi = (signal.bonusSources.duplasAvaliadas ?? []).filter((dupla) => dupla.fonte === "API" && dupla.conta && typeof dupla.delta === "number");
+  const duplasDaApiNoChip = duplasDaApi.length
+    ? `partidas da API · ${duplasDaApi.map((dupla) => `${dupla.aliado} ${dupla.delta! > 0 ? "+" : ""}${formatRulePercentage(dupla.delta!)}%`).join(" · ")}`
+    : undefined;
 	const bonuses: ActiveDraftBonus[] = ([
       { label: "Exposição precoce", rate: signal.scoreBreakdown.hybridPoints ? -(signal.scoreBreakdown.earlyExposurePenaltyPoints ?? 0) / signal.scoreBreakdown.hybridPoints * 100 : 0, points: -(signal.scoreBreakdown.earlyExposurePenaltyPoints ?? 0), source: "Counters ainda disponíveis nos picks 1–3" },
 		  { label: signal.counterMatchups.length > 1 ? `Counter ×${signal.counterMatchups.length}` : "Counter", rate: signal.counterMatchups.reduce((total, matchup) => total + matchup.counterDelta, 0) * counterMultiplier, points: signal.scoreBreakdown.counterPoints, source: signal.counterMatchups.length ? `${signal.counterMatchups.map((matchup) => `${matchup.defender} ${matchup.counterDelta > 0 ? "+" : ""}${formatRulePercentage(matchup.counterDelta)}% · ${matchup.note}`).join(" · ")}${counterMultiplier === 1 ? "" : ` · ajuste ×${counterMultiplier}`}` : undefined },
@@ -207,19 +218,28 @@ export function getActiveDraftBonuses(signal: DraftSignal, role: ReturnType<type
     { label: "Abertura", rate: rateFromContextualPoints(signal.scoreBreakdown.openingLongRangePoints, signal.scoreBreakdown.hybridPoints), points: signal.scoreBreakdown.openingLongRangePoints, source: openingSource },
     { label: `Equipa do mapa · Pick ${signal.scoreBreakdown.synergyBonusPick}`, rate: rateFromContextualPoints(signal.scoreBreakdown.mapTeamSynergyPoints, signal.scoreBreakdown.hybridPoints), points: signal.scoreBreakdown.mapTeamSynergyPoints, source: signal.bonusSources.mapTeamSynergy ? `Brawl Planet · ${signal.bonusSources.mapTeamSynergy.map}: ${signal.bonusSources.mapTeamSynergy.brawlers.join(" · ")} · WR ${signal.bonusSources.mapTeamSynergy.winRate.toFixed(1)}%` : undefined },
     {
-      label: signal.scoreBreakdown.hasPublishedSynergyRate ? `Sinergia · ${signal.bonusSources.synergySource ?? "fonte"}` : `Sinergia · Pick ${signal.scoreBreakdown.synergyBonusPick}`,
+      label: duplasDaApi.length ? "Sinergia · API" : signal.scoreBreakdown.hasPublishedSynergyRate ? `Sinergia · ${signal.bonusSources.synergySource ?? "fonte"}` : `Sinergia · Pick ${signal.scoreBreakdown.synergyBonusPick}`,
       rate: signal.scoreBreakdown.synergyBonusRate * 100,
       points: signal.scoreBreakdown.synergyPoints,
       // Diz de onde veio cada ponto: o valor publicado para aquele par, ou a taxa fixa do pick.
-      source: signal.bonusSources.synergyDetails?.length
+      source: duplasDaApiNoChip ?? (signal.bonusSources.synergyDetails?.length
         ? signal.bonusSources.synergyDetails
             .map((detalhe) => typeof detalhe.delta === "number"
               ? `${detalhe.brawler} +${formatRulePercentage(detalhe.delta)}% (valor da ficha ${detalhe.source})`
               : `${detalhe.brawler} · taxa fixa do pick ${signal.scoreBreakdown.synergyBonusPick}`)
             .join(" · ")
-        : signal.bonusSources.synergyAllies.length ? `com ${signal.bonusSources.synergyAllies.join(", ")}` : undefined,
+        : signal.bonusSources.synergyAllies.length ? `com ${signal.bonusSources.synergyAllies.join(", ")}` : undefined),
     },
 	  ] as ActiveDraftBonus[]).filter((bonus) => bonus.points > 0);
+
+  if (duplasDaApi.length && signal.scoreBreakdown.synergyPoints < 0) {
+    bonuses.push({
+      label: "Anti-sinergia",
+      rate: signal.scoreBreakdown.synergyBonusRate * 100,
+      points: signal.scoreBreakdown.synergyPoints,
+      source: duplasDaApiNoChip,
+    });
+  }
 
   if (signal.scoreBreakdown.counterPoints < 0) {
     bonuses.push({
@@ -1272,7 +1292,7 @@ function DraftProbabilityCenter({ blueRows, redRows, activeStepIndex, mapName, m
   );
 }
 
-function DraftScoreReference({ entries, mapName, pickNumber }: { entries: ContextualDraftScoreEntry[]; mapName?: string; pickNumber?: number }) {
+export function DraftScoreReference({ entries, mapName, pickNumber }: { entries: ContextualDraftScoreEntry[]; mapName?: string; pickNumber?: number }) {
   return (
     <aside className="hybrid-usage-reference" aria-label={`Brawlers com mais Pontos Finais em ${mapName ?? "este mapa"}`}>
       <div className="hybrid-usage-head">
@@ -1295,7 +1315,9 @@ function DraftScoreReference({ entries, mapName, pickNumber }: { entries: Contex
           );
         })}
       </ol>
-      <p>Base 100 corresponde ao melhor Score Híbrido disponível no mapa. O rank é decidido pelos Pontos Finais depois das regras contextuais do pick.</p>
+      <p>{entries[0]?.pontosApi
+        ? "No modo API, o 100 é o líder do mapa na nota base (70% vitória + 30% uso). Ainda não há bónus nem desbónus: os pontos finais são os pontos base."
+        : "Base 100 corresponde ao melhor Score Híbrido disponível no mapa. O rank é decidido pelos Pontos Finais depois das regras contextuais do pick."}</p>
     </aside>
   );
 }
@@ -2645,7 +2667,7 @@ export default function Draft() {
   const currentRows = useMemo(() => {
     const doMapaPublicado = liveRows.filter((row) => row.map === selectedMap?.name);
     // Modo API (v196): a nota base é 70% vitória + 30% uso das partidas oficiais, igual em todos os picks.
-    if (fonteApi.ligada) return calculateHybridScoresByMap(linhasDaApi(doMapaPublicado, fonteApi.dados), WIN_RATE_HYBRID_WEIGHT, topBrawlWeight, 0);
+    if (fonteApi.ligada) return linhasDoDraftDaApi(doMapaPublicado, fonteApi.dados);
     const doMapa = doMapaPublicado;
     // Sem diferença para os pesos globais não se recalcula nada: além de poupar
     // trabalho, mantém as linhas idênticas por identidade e os memos a jusante

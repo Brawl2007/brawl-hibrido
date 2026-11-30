@@ -1,4 +1,6 @@
-import { describe, expect, it } from "vitest";
+import React, { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import {
@@ -11,6 +13,11 @@ import {
 } from "@shared/draft";
 import { calculateHybridScoresByMap, TOPBRAWL_SOURCE_WEIGHT, WIN_RATE_HYBRID_WEIGHT } from "@shared/hybridScore";
 import { montarDadosDoMotorApi } from "@shared/observedMatchupMatrix";
+import { linhasDaApi, linhasDoDraftDaApi } from "../client/src/hooks/useFonteApi";
+import { DraftScoreReference } from "../client/src/pages/Draft";
+
+beforeAll(() => vi.stubGlobal("React", React));
+afterAll(() => vi.unstubAllGlobals());
 
 /*
  * v196 — o modo «API oficial» do Draft volta ao básico, a pedido do dono do
@@ -106,12 +113,35 @@ describe("v196 · pontos base do modo API (líder do mapa = 100)", () => {
     }
   });
 
-  it("70/30 em todos os picks: os pontos não mudam com o número do pick", () => {
+  it("o ranking da API não depende do número do pick", () => {
     const pontos = (pickNumber: number) => ranking([], { pickNumber, completedPickCount: pickNumber - 1 }).map((e) => [e.row.brawler, e.basePoints]);
     for (const pick of [2, 3, 4, 5, 6]) expect(pontos(pick)).toEqual(pontos(1));
-    // A página dá as linhas à nota base com o peso fixo do Híbrido, não com o peso de cada pick.
+  });
+
+  it("as linhas do modo API levam a nota base com o peso fixo do Híbrido (70/30), não o do pick", () => {
+    expect(WIN_RATE_HYBRID_WEIGHT).toBe(0.7);
+    const publicadas = ["Piper", "Brock", "Colt", "Mandy"].map((brawler) => ({ brawler, map: MAPA, winRate: 50, usage: 5 }));
+    const dados = {
+      partidas: 400,
+      brawlers: [
+        { brawler: "Piper", jogos: 300, vitorias: 180 },
+        { brawler: "Brock", jogos: 500, vitorias: 270 },
+        { brawler: "Colt", jogos: 120, vitorias: 66 },
+        { brawler: "Mandy", jogos: 80, vitorias: 34 },
+      ],
+      confrontos: [],
+      sinergias: [],
+    };
+    const doDraft = linhasDoDraftDaApi(publicadas, dados);
+    // A vitória e o uso são os das partidas (`linhasDaApi`); a nota mistura-os a 70/30.
+    const daApi = linhasDaApi(publicadas, dados);
+    const nota = (peso: number) => calculateHybridScoresByMap(daApi, peso, TOPBRAWL_SOURCE_WEIGHT, 0).map((l) => l.score);
+    expect(doDraft.map((l) => l.score)).toEqual(nota(0.7));
+    // O peso do último pick (95/5) dá outra nota: o teste distingue os dois.
+    expect(doDraft.map((l) => l.score)).not.toEqual(nota(0.95));
+    // Guarda do código: a página usa esta função para as linhas da API (o comportamento está testado acima).
     const draft = readFileSync(resolve(process.cwd(), "client/src/pages/Draft.tsx"), "utf8");
-    expect(draft).toContain("calculateHybridScoresByMap(linhasDaApi(doMapaPublicado, fonteApi.dados), WIN_RATE_HYBRID_WEIGHT,");
+    expect(draft).toContain("linhasDoDraftDaApi(doMapaPublicado, fonteApi.dados)");
   });
 
   it("empates na nota ordenam pelo nome; a pesquisa filtra sem mexer nos pontos", () => {
@@ -127,6 +157,16 @@ describe("v196 · pontos base do modo API (líder do mapa = 100)", () => {
       topRecommendationNames: [],
       counterPenaltyEligibleNames: [],
     });
+  });
+});
+
+describe("v196 · o painel «Pontuação» no modo API", () => {
+  it("diz que o 100 é o líder do mapa na nota base, sem falar de regras de contexto", () => {
+    const entradas = ranking().slice(0, 3).map((entrada) => ({ ...entrada, openingBonusActive: false }));
+    const html = renderToStaticMarkup(createElement(DraftScoreReference, { entries: entradas, mapName: MAPA, pickNumber: 1 }));
+    expect(html).toContain("No modo API, o 100 é o líder do mapa na nota base");
+    expect(html).not.toContain("regras contextuais");
+    expect(html).toContain("100.00");
   });
 });
 

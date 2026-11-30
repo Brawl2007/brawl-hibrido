@@ -1,5 +1,7 @@
 # Distribuição de pontos configurável — v183
 
+> **Histórico.** Este motor saiu na v196: o modo «API oficial» do Draft passou a dar só pontos base (o líder do mapa vale 100). Ver [MODO_API_V196.md](MODO_API_V196.md).
+
 Com «API oficial» ligada, o motor passa a ler **toda** a sua distribuição de pontos de uma configuração (`shared/configDoMotorApi.ts`), editável no painel «Regras %» do Draft. Os valores de fábrica são os da v181: sem mexer em nada o ranking é o mesmo (`server/configDoMotorApi.test.ts` compara o motor com e sem a configuração, e as suítes da v177–v181 passam sem alterações).
 
 ## Distribuição por pick

@@ -1,5 +1,7 @@
 # Calibração por pick e influência de bans — v179
 
+> **Histórico.** Este motor saiu na v196: o modo «API oficial» do Draft passou a dar só pontos base (o líder do mapa vale 100). Ver [MODO_API_V196.md](MODO_API_V196.md).
+
 Registro da v179. Os ajustes atuais de escala e escassez estão em [MOTOR_API_V180.md](MOTOR_API_V180.md).
 
 A v179 mantém a viabilidade de mapa e terreno da v178 e corrige três controles distintos: a divisão Vitória/Uso dentro da base, a participação da base diante de counters e sinergias e a confiança nas interações observadas.

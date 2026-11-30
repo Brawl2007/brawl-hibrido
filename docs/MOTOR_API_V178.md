@@ -1,5 +1,7 @@
 # Recomendações da API por mapa — v178
 
+> **Histórico.** Este motor saiu na v196: o modo «API oficial» do Draft passou a dar só pontos base (o líder do mapa vale 100). Ver [MODO_API_V196.md](MODO_API_V196.md).
+
 Histórico da v178. A calibração por pick e os efeitos dos bans estão em [MOTOR_API_V179.md](MOTOR_API_V179.md).
 
 A v178 impede que resultados de outro terreno, falta de confrontos ou bônus de composição promovam escolhas incompatíveis com o mapa. A ingestão e a suavização única dos pares da v177 continuam ativas.

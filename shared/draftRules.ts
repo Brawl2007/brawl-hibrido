@@ -135,7 +135,9 @@ export type DraftRuleSettings = {
    * sinergia de dupla das fontes só conta quando o par ganha MAIS do que o
    * brawler sozinho — a percentagem publicada do par é positiva. Uma dupla sem
    * número publicado, ou abaixo, não conta (nem tira: para tirar existe o
-   * Worst Teammate). Com «API oficial» valem as regras da API.
+   * Worst Teammate). Com «API oficial» vale o mesmo para as duplas das
+   * partidas, nos duelos do fim do draft (o ranking da API ainda não soma
+   * sinergia: ver `rankApiEntries`, v196).
    */
   sinergiaSoAcimaDaVitoria: number;
   /**
@@ -144,7 +146,9 @@ export type DraftRuleSettings = {
    * Vale para os dois lados: o bónus só com 55% ou mais a favor, e o desbónus
    * de counter (e a pressão por aliado) só quando o adversário tem 55% ou mais
    * contra. Em 50% (o padrão), qualquer diferença conta, como antes da v168.
-   * Só para as fontes: com «API oficial» vale `apiCounterMinimo`.
+   * Com «API oficial» vale o mesmo para os confrontos das partidas, nos duelos
+   * do fim do draft (o ranking da API ainda não soma counter: ver
+   * `rankApiEntries`, v196).
    */
   counterMinimo: number;
   /** Interruptores (0/1) para desligar desbónus inteiros, sem perder a percentagem guardada. */
