@@ -2108,9 +2108,10 @@ export function perfisTaticosDoDraft(nomes: readonly string[]): Record<string, P
  *
  * Por cima, as regras do modo API somam pontos, sem teto (`pontosDaApi.ts`):
  * o counter e o counterado contra os inimigos já escolhidos (v197) e a
- * sinergia e a anti-sinergia com os aliados (v198) e o alívio dos counters
- * banidos (v199). Nos turnos de ban, a lista é a dos bans sugeridos: pontos
- * base + a ameaça ao brawler pretendido. Por isso o 1.º pode passar de 100.
+ * sinergia e a anti-sinergia com os aliados (v198), o alívio dos counters
+ * banidos (v199) e o equilíbrio da equipa (v200). Nos turnos de ban, a lista
+ * é a dos bans sugeridos: pontos base + a ameaça ao brawler pretendido. Por
+ * isso o 1.º pode passar de 100.
  */
 function rankApiEntries<T extends DraftRow>(rows: T[], locked: Set<string>, query: string, context: DraftRankingContext<T>): RankedDraftEntry<T>[] {
   const scoreMaximo = getDraftMaximumHybridScore(rows);
@@ -2132,7 +2133,7 @@ function rankApiEntries<T extends DraftRow>(rows: T[], locked: Set<string>, quer
     .map((row) => {
       const score = calculateDraftHybridScore(row);
       const { basePoints } = calculateNormalizedDraftPoints(score, score, scoreMaximo);
-      const ajustes = context.paresApi ? ajustesDaApi({ candidato: row.brawler, aliados, inimigos, banidos, fase, pretendido: context.brawlerPretendido, pares: context.paresApi, regras }) : [];
+      const ajustes = context.paresApi ? ajustesDaApi({ candidato: row.brawler, aliados, inimigos, banidos, fase, pretendido: context.brawlerPretendido, pares: context.paresApi, regras, papelDe: inferDraftRole, classeDe: getBrawlerClass }) : [];
       return {
         row,
         draftScore: score,

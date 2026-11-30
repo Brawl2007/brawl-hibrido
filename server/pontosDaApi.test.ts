@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { rankDraftEntries, type DraftRankingContext } from "@shared/draft";
+import { getBrawlerClass, inferDraftRole, rankDraftEntries, type DraftRankingContext } from "@shared/draft";
 import { calculateHybridScoresByMap, TOPBRAWL_SOURCE_WEIGHT, WIN_RATE_HYBRID_WEIGHT } from "@shared/hybridScore";
 import { montarDadosDoMotorApi } from "@shared/observedMatchupMatrix";
 import {
@@ -368,5 +368,69 @@ describe("v199 · bans", () => {
     const draft = readFileSync(resolve(process.cwd(), "client/src/pages/Draft.tsx"), "utf8");
     expect(draft).toContain("faseDoDraft: analysisDraftStep?.kind, brawlerPretendido: pretendidoApi || undefined");
     expect(draft).toContain("<SeletorDoPretendido");
+  });
+});
+
+/*
+ * v200 — equilíbrio da equipa (só composição, com o candidato na equipa):
+ *  - com a equipa completa (dois aliados + ele), −15 se fica sem mid ou sem
+ *    lane; um flex conta para as duas;
+ *  - −5 por cada aliado da mesma classe;
+ *  - uma só linha: 25 = estes valores, 0 desliga, 50 = o dobro.
+ */
+describe("v200 · equilíbrio da equipa", () => {
+  const semPares = criarParesDaApi({ confrontos: [] });
+  const equilibrio = (candidato: string, aliados: string[], regras: Partial<RegrasDosPontosDaApi> = {}, fase?: "ban" | "pick") =>
+    ajustesDaApi({ candidato, aliados, inimigos: [], fase, pares: semPares, regras: { ...REGRAS_DOS_PONTOS_DA_API, ...regras }, papelDe: inferDraftRole, classeDe: getBrawlerClass })
+      .filter((ajuste) => ajuste.regra === "equilibrio");
+  const soma = (ajustes: { pontos: number }[]) => ajustes.reduce((total, ajuste) => total + ajuste.pontos, 0);
+
+  it("Piper e Brock escolhidos (mid, Artilheiros): a Mandy deixa a equipa sem lane e repete a classe duas vezes, −25", () => {
+    const mandy = equilibrio("Mandy", ["Piper", "Brock"]);
+    expect(mandy).toEqual([
+      expect.objectContaining({ rotulo: "Equipa sem lane", pontos: -15 }),
+      expect.objectContaining({ rotulo: "Classe repetida: Artilheiro", pontos: -10 }),
+    ]);
+    expect(descreverAjuste(mandy[0])).toBe("Equipa sem lane: com Mandy, a equipa fica Mid, Mid, Mid (um flex contaria para as duas) → −15.00 pontos");
+    expect(descreverAjuste(mandy[1])).toBe("Classe repetida: Artilheiro: 2 aliados da mesma classe (Piper, Brock) → −10.00 pontos");
+  });
+
+  it("o Bull (lane, Tank) e o Colt (flex) completam a equipa sem desconto; o Gus (mid, Suporte) só perde a lane", () => {
+    expect(equilibrio("Bull", ["Piper", "Brock"])).toEqual([]);
+    expect(equilibrio("Colt", ["Piper", "Brock"])).toEqual([]);
+    expect(soma(equilibrio("Gus", ["Piper", "Brock"]))).toBe(-15);
+  });
+
+  it("Bull e Edgar escolhidos (lanes): o Frank deixa a equipa sem mid e repete o Tank, −20", () => {
+    expect(equilibrio("Frank", ["Bull", "Edgar"]).map((a) => [a.rotulo, a.pontos])).toEqual([["Equipa sem mid", -15], ["Classe repetida: Tank", -5]]);
+  });
+
+  it("com a equipa por completar, só conta a classe repetida", () => {
+    expect(equilibrio("Mandy", ["Piper"]).map((a) => [a.rotulo, a.pontos])).toEqual([["Classe repetida: Artilheiro", -5]]);
+    expect(equilibrio("Bull", [])).toEqual([]);
+  });
+
+  it("a linha: 0 desliga, 50 dobra; nos bans o equilíbrio não conta", () => {
+    expect(equilibrio("Mandy", ["Piper", "Brock"], { equilibrio: 0 })).toEqual([]);
+    expect(soma(equilibrio("Mandy", ["Piper", "Brock"], { equilibrio: 50 }))).toBe(-50);
+    expect(equilibrio("Mandy", ["Piper", "Brock"], {}, "ban")).toEqual([]);
+    expect(REGRAS_DOS_PONTOS_DA_API.equilibrio).toBe(25);
+  });
+
+  it("no ranking, o equilíbrio tira aos pontos base, e o painel tem a linha dele", () => {
+    const equipa = calculateHybridScoresByMap(["Piper", "Brock", "Mandy", "Bull", "Colt"].map((brawler, i) => ({ brawler, map: MAPA, winRate: 50 + i, usage: 5 + i })), WIN_RATE_HYBRID_WEIGHT, TOPBRAWL_SOURCE_WEIGHT, 0);
+    const lista = rankDraftEntries(equipa, new Set(["Piper", "Brock"]), "", "Todos", {
+      dadosApi: montarDadosDoMotorApi(equipa.map((l) => l.brawler), { partidas: 0, brawlers: [], confrontos: [], sinergias: [] }),
+      paresApi: semPares,
+      regrasDosPontosDaApi: REGRAS_DOS_PONTOS_DA_API,
+      allyRows: equipa.filter((l) => l.brawler === "Piper" || l.brawler === "Brock"),
+      pickNumber: 5,
+    });
+    const mandy = lista.find((e) => e.row.brawler === "Mandy")!;
+    expect(mandy.finalPoints).toBeCloseTo(mandy.basePoints - 25, 10);
+    const bull = lista.find((e) => e.row.brawler === "Bull")!;
+    expect(bull.finalPoints).toBe(bull.basePoints);
+    const html = renderToStaticMarkup(createElement(PainelDosPontosDaApi, { regras: REGRAS_DOS_PONTOS_DA_API, onChange: () => {}, onRepor: () => {} }));
+    expect(html).toContain('id="pontos-api-equilibrio"');
   });
 });

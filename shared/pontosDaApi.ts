@@ -36,6 +36,12 @@
  *    do counter do brawler contra o que queres jogar ÷ 100. Sem brawler
  *    pretendido, a ameaça é 0, e o pretendido não entra na lista de bans.
  *
+ * v200 — equilíbrio da equipa (só composição, com o candidato na equipa):
+ *  - com a equipa completa (dois aliados + ele), −15 se fica sem mid ou sem
+ *    lane; um flex conta para as duas;
+ *  - −5 por cada aliado da mesma classe;
+ *  - uma só linha: 25 = estes valores, 0 desliga, 50 = o dobro.
+ *
  * Os jogos são os crus, os mesmos que a página «Partidas» mostra (não os
  * ponderados do modelo), para o cartão bater certo com o que se vê lá.
  *
@@ -56,6 +62,8 @@ export type RegrasDosPontosDaApi = {
   sinergia: number;
   /** v199: pontos de alívio por cada counter perfeito banido. De 0 a 50. */
   ban: number;
+  /** v200: a linha do equilíbrio da equipa: 25 = −15 sem mid ou lane e −5 por classe repetida; 0 desliga; 50 = o dobro. */
+  equilibrio: number;
   /** A porta de 55%: ligada, um confronto só conta com 55% ou mais de vitória ajustada. */
   portaDoCounter: boolean;
   /** De onde vêm os jogos dos pares: do mapa escolhido ou de todos os mapas do modo dele. */
@@ -67,6 +75,7 @@ export const REGRAS_DOS_PONTOS_DA_API: Readonly<RegrasDosPontosDaApi> = Object.f
   counterado: 25,
   sinergia: 15,
   ban: 10,
+  equilibrio: 25,
   portaDoCounter: true,
   fonte: "mapa",
 });
@@ -75,7 +84,7 @@ export const REGRAS_DOS_PONTOS_DA_API: Readonly<RegrasDosPontosDaApi> = Object.f
 export const LINHA_MINIMA = 0;
 export const LINHA_MAXIMA = 50;
 
-const LINHAS = ["counter", "counterado", "sinergia", "ban"] as const satisfies ReadonlyArray<keyof RegrasDosPontosDaApi>;
+const LINHAS = ["counter", "counterado", "sinergia", "ban", "equilibrio"] as const satisfies ReadonlyArray<keyof RegrasDosPontosDaApi>;
 
 /** Qualquer valor estragado volta ao de fábrica; os outros ficam dentro dos limites. */
 export function normalizarRegrasDosPontosDaApi(valor?: unknown): RegrasDosPontosDaApi {
@@ -100,6 +109,12 @@ export const JOGOS_PARA_O_USO_MAXIMO: Readonly<Record<FonteDosPares, number>> = 
 export const PORTA_DO_COUNTER = 55;
 /** A porta da sinergia: a dupla tem de ganhar pelo menos isto (a anti-sinergia, menos). */
 export const PORTA_DA_SINERGIA = 50;
+/** v200: o que tira uma equipa completa sem mid ou sem lane, com a linha a 25. */
+export const PONTOS_SEM_MID_OU_LANE = 15;
+/** v200: o que tira cada aliado da mesma classe, com a linha a 25. */
+export const PONTOS_POR_CLASSE_REPETIDA = 5;
+/** v200: a linha do equilíbrio em que os valores valem tal e qual (×1). */
+export const LINHA_DO_EQUILIBRIO_NORMAL = 25;
 /** O peso da vitória na nota de um par; o resto é o uso. */
 const PESO_DA_VITORIA = 0.7;
 
@@ -235,7 +250,7 @@ export function criarParesDaApi(dados: DadosDosPares): ParesDaApi {
   };
 }
 
-export type RegraDaApi = "counter" | "counterado" | "sinergia" | "antiSinergia" | "alivioDoBan" | "ameacaAoPretendido";
+export type RegraDaApi = "counter" | "counterado" | "sinergia" | "antiSinergia" | "alivioDoBan" | "ameacaAoPretendido" | "equilibrio";
 
 /** Uma linha do cartão: a regra, com quem, a conta por extenso e os pontos que somou. */
 export type AjusteDaApi = {
@@ -271,6 +286,9 @@ export function ajustesDaApi(p: {
   pretendido?: string;
   pares: ParesDaApi;
   regras: RegrasDosPontosDaApi;
+  /** v200: o papel e a classe de cada brawler (de `shared/draft.ts`); sem eles, não há equilíbrio. */
+  papelDe?: (nome: string) => PapelNoDraft;
+  classeDe?: (nome: string) => string;
 }): AjusteDaApi[] {
   const { candidato, pares, regras } = p;
   const ajustes: AjusteDaApi[] = [];
@@ -319,6 +337,41 @@ export function ajustesDaApi(p: {
     const doBanido = avaliarConfronto(contagem, regras.fonte, regras.portaDoCounter);
     const pontos = (regras.ban * doBanido.nota) / 100;
     if (pontos) ajustes.push({ regra: "alivioDoBan", com: banido, rotulo: `Ban de ${banido}`, conta: `${banido} ganhava ${descreverPar(doBanido)} · nota ${umaCasa(doBanido.nota)}`, pontos });
+  }
+  if (p.papelDe && p.classeDe) {
+    ajustes.push(...equilibrioDaEquipa({ candidato, aliados: p.aliados ?? [], papelDe: p.papelDe, classeDe: p.classeDe, linha: regras.equilibrio }));
+  }
+  return ajustes;
+}
+
+export type PapelNoDraft = "mid" | "side" | "flex";
+const NOME_DO_PAPEL: Record<PapelNoDraft, string> = { mid: "Mid", side: "Lane", flex: "Flex" };
+
+/** v200: o equilíbrio da equipa com o candidato lá dentro (ver o topo do ficheiro). */
+export function equilibrioDaEquipa(p: { candidato: string; aliados: readonly string[]; papelDe: (nome: string) => PapelNoDraft; classeDe: (nome: string) => string; linha: number }): AjusteDaApi[] {
+  const fator = p.linha / LINHA_DO_EQUILIBRIO_NORMAL;
+  if (!(fator > 0)) return [];
+  const ajustes: AjusteDaApi[] = [];
+  const equipa = [...p.aliados, p.candidato];
+  if (equipa.length >= 3) {
+    const papeis = equipa.map(p.papelDe);
+    const composicao = `com ${p.candidato}, a equipa fica ${papeis.map((papel) => NOME_DO_PAPEL[papel]).join(", ")} (um flex contaria para as duas)`;
+    if (!papeis.some((papel) => papel === "mid" || papel === "flex")) {
+      ajustes.push({ regra: "equilibrio", com: "sem-mid", rotulo: "Equipa sem mid", conta: composicao, pontos: -PONTOS_SEM_MID_OU_LANE * fator });
+    } else if (!papeis.some((papel) => papel === "side" || papel === "flex")) {
+      ajustes.push({ regra: "equilibrio", com: "sem-lane", rotulo: "Equipa sem lane", conta: composicao, pontos: -PONTOS_SEM_MID_OU_LANE * fator });
+    }
+  }
+  const classe = p.classeDe(p.candidato);
+  const mesmaClasse = p.aliados.filter((aliado) => p.classeDe(aliado) === classe);
+  if (mesmaClasse.length) {
+    ajustes.push({
+      regra: "equilibrio",
+      com: `classe-${classe}`,
+      rotulo: `Classe repetida: ${classe}`,
+      conta: `${mesmaClasse.length} ${mesmaClasse.length === 1 ? "aliado" : "aliados"} da mesma classe (${mesmaClasse.join(", ")})`,
+      pontos: -PONTOS_POR_CLASSE_REPETIDA * mesmaClasse.length * fator,
+    });
   }
   return ajustes;
 }

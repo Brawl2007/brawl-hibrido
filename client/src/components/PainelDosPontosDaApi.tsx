@@ -51,7 +51,7 @@ export function SeletorDoPretendido({ nomes, valor, onChange }: { nomes: readonl
  * pontos de um par perfeito (nota 100); 0 desliga a regra.
  */
 export function PainelDosPontosDaApi({ regras, onChange, onRepor }: Props & { onRepor: () => void }) {
-  const barra = (chave: "counter" | "counterado" | "sinergia" | "ban", nome: string, ajuda: string) => (
+  const barra = (chave: "counter" | "counterado" | "sinergia" | "ban" | "equilibrio", nome: string, ajuda: string) => (
     <Barra id={`pontos-api-${chave}`} nome={nome} ajuda={ajuda} valor={regras[chave]} min={LINHA_MINIMA} max={LINHA_MAXIMA} passo={1} sufixo=" pts" onChange={(valor) => onChange({ [chave]: valor })} />
   );
   return (
@@ -66,6 +66,7 @@ export function PainelDosPontosDaApi({ regras, onChange, onRepor }: Props & { on
         {barra("counterado", "Counterado", "Pontos que tira um inimigo já escolhido que counteia este brawler na perfeição.")}
         {barra("sinergia", "Sinergia", "Pontos de uma dupla perfeita com um aliado já escolhido; a mesma linha tira na anti-sinergia.")}
         {barra("ban", "Alívio do ban", "Pontos por cada counter perfeito deste brawler que foi banido.")}
+        {barra("equilibrio", "Equilíbrio da equipa", "25 = −15 se a equipa completa fica sem mid ou sem lane e −5 por aliado da mesma classe; 0 desliga; 50 = o dobro.")}
       </div>
       <div className="partidas-grupo" role="group" aria-label={`Porta de ${PORTA_DO_COUNTER}%`}>
         <span>Porta de {PORTA_DO_COUNTER}%</span>

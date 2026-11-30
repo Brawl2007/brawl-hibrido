@@ -38,6 +38,12 @@ Por cada aliado já escolhido:
 - Alívio: por cada brawler banido que counteia o candidato, `+ linha do ban × nota do counterado ÷ 100` (linha de 10), com a mesma conta e a mesma porta do counterado. Não diminui com os picks.
 - Ban sugerido, nos turnos de ban: `pontos base + linha do counter × nota do counter contra o brawler pretendido ÷ 100`. O brawler pretendido escolhe-se em «Quero jogar», na mesa, nos turnos de ban; sem ele a ameaça é 0, e ele não aparece na lista de bans.
 
-## Próxima regra
+## Regra 5: equilíbrio da equipa (v200)
 
-Equilíbrio da equipa (v200), a somar pontos por cima dos pontos base.
+Só composição, com o candidato na equipa (papéis e classes de `shared/draft.ts`):
+
+- Com a equipa completa (dois aliados + ele): −15 se fica sem mid ou sem lane. Um flex conta para as duas.
+- −5 por cada aliado da mesma classe.
+- Uma só linha: 25 = estes valores, 0 desliga, 50 = o dobro.
+
+Anti-tanque, dano ao cofre e paredes ficaram de fora, como decidido.
