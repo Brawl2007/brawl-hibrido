@@ -18,6 +18,12 @@ import { lerPaginaTopBrawl, type TopBrawlRow } from "../shared/topBrawlParser";
 import { ELOS_BRAWL_PLANET, enderecoDoElo, lerElosDoBrawlPlanet, type EloBrawlPlanet, type ElosNaSnapshot } from "../shared/elosBrawlPlanet";
 import { gunzipSync } from "node:zlib";
 import { RANKED_MAP_SOURCES } from "../shared/rankedMaps";
+import { nomeLimpo } from "../shared/entidadesHtml";
+import { rotacaoDasPartidas } from "../shared/rotacaoObservada";
+import { diaDaBatalha, diaMenos } from "../shared/partidasCompactas";
+import { partidasAntigasPorMapaNoDia, partidasPorMapaNoDia } from "./pacotesDePartidas";
+import { lerArmazenamento } from "./migracaoCompacta";
+import { lerNomesDosMapas } from "./observedMatchCollection";
 export { RANKED_MAP_SOURCES };
 
 /**
@@ -249,11 +255,8 @@ function decodeHtmlText(fragment: string) {
     .replace(/<script[\s\S]*?<\/script>/gi, " ")
     .replace(/<style[\s\S]*?<\/style>/gi, " ")
     .replace(/<[^>]+>/g, " ")
-    .replace(/&nbsp;/gi, " ")
-    .replace(/&amp;/gi, "&")
-    .replace(/&quot;/gi, '"')
-    .replace(/&#39;|&apos;/gi, "'")
-    .replace(/&#(\d+);/g, (_, code: string) => String.fromCharCode(Number(code)))
+    // Também `&#x27;` e companhia: ver shared/entidadesHtml.ts.
+    .replace(/&[#a-z0-9]+;/gi, (entidade) => nomeLimpo(entidade))
     .replace(/\s+/g, " ")
     .trim();
 }
@@ -376,7 +379,40 @@ async function rotacaoDoNavegador(): Promise<RankedRotationReading | null> {
   return { maps: guardada.maps, complete: true, note: `Rotação lida no navegador em ${guardada.capturedAt}.` };
 }
 
+/**
+ * A rotação tirada das partidas Ranked que o site recolhe da API oficial.
+ *
+ * É a fonte que não depende de ninguém de fora: mostra onde se está mesmo a
+ * jogar Ranked hoje. Falhar aqui (base em baixo, recolha parada) devolve nada,
+ * e a cadeia segue para as outras fontes como sempre. Ver
+ * `shared/rotacaoObservada.ts` para a regra.
+ */
+async function rotacaoDasPartidasRecolhidas(agora = new Date()): Promise<RankedRotationReading | null> {
+  try {
+    const hoje = diaDaBatalha(Math.floor(agora.getTime() / 1000));
+    const ontem = diaMenos(hoje, 1);
+    const compacto = (await lerArmazenamento()) === "compacto";
+    const contar = compacto ? partidasPorMapaNoDia : partidasAntigasPorMapaNoDia;
+    const [deHoje, deOntem, nomes] = await Promise.all([contar(hoje), contar(ontem), lerNomesDosMapas()]);
+    const lida = rotacaoDasPartidas(deHoje, deOntem, nomes, RANKED_MAP_SOURCES);
+    console.log(`[RankedSync] Rotação pelas partidas da API oficial: ${lida.maps.length} mapas, ${lida.complete ? "completa" : "incompleta"}. ${lida.note ?? ""}`);
+    return lida;
+  } catch (error) {
+    console.warn(`[RankedSync] Rotação pelas partidas indisponível: ${error instanceof Error ? error.message : "erro"}`);
+    return null;
+  }
+}
+
 async function collectRankedRotation(): Promise<RankedRotationReading> {
+  /**
+   * Primeiro, o que se joga. As partidas da API oficial dizem a rotação de
+   * hoje sem depender de nenhum site de terceiros; quando a temporada muda,
+   * os mapas novos aparecem na primeira recolha em que alguém os jogou.
+   * Só quando essa leitura não chega (recolha parada) é que se vai ao índice
+   * do TopBrawl, à leitura da extensão e, no fim, à lista do projeto.
+   */
+  const dasPartidas = await rotacaoDasPartidasRecolhidas();
+  if (dasPartidas?.complete) return dasPartidas;
   try {
     const html = await fetchText("https://topbrawl.com/rankeds");
     const lido = parseRankedRotationIndex(html);

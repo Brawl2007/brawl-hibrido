@@ -30,5 +30,12 @@
       "path": "/api/cron/sync",
       "schedule": "0 5 * * *"
     }
-  ]
+  ],
+  "schedules": {
+    "recolher-partidas": {
+      "schedule": "0 * * * *",
+      "path": "/api/partidas/recolher",
+      "requestMethod": "GET"
+    }
+  }
 }

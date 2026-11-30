@@ -11,7 +11,7 @@
  *               nos pacotes e quem lê usa-os. As tabelas antigas ficam
  *               intactas: apagá-las é um passo à parte, só com autorização.
  *
- * Como cada volta é a única a escrever (a base reserva a janela de 15 minutos),
+ * Como cada volta é a única a escrever (a base reserva a janela de cada hora),
  * a passagem para `compacto` é feita no fim de uma volta, com o histórico antigo
  * parado: não há escritas a meio.
  *

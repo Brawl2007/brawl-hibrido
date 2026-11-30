@@ -20,8 +20,10 @@
  * seguir — aqui é apenas a primeira linha de defesa.
  */
 
+import { nomeLimpo } from "./entidadesHtml";
+
 /** Modos do índice do TopBrawl para os identificadores usados no projeto. */
-const MODE_BY_LABEL: Record<string, { mode: string; modeId: string }> = {
+export const MODE_BY_LABEL: Record<string, { mode: string; modeId: string }> = {
   "gem grab": { mode: "Pique-Gema", modeId: "gem-grab" },
   "gemgrab": { mode: "Pique-Gema", modeId: "gem-grab" },
   "heist": { mode: "Roubo", modeId: "heist" },
@@ -63,12 +65,9 @@ export type RankedRotationReading = {
 export const MIN_PLAUSIBLE_MAPS = 12;
 
 function stripTags(value: string) {
-  return value
-    .replace(/<[^>]*>/g, " ")
-    .replace(/&amp;/g, "&")
-    .replace(/&#39;|&apos;|&rsquo;/g, "'")
-    .replace(/&quot;/g, '"')
-    .replace(/&nbsp;/g, " ")
+  // `nomeLimpo` conhece também `&#x27;`: era por faltar essa forma que o mapa
+  // chegava como «Belle&#x27;s Rock» (ver shared/entidadesHtml.ts).
+  return nomeLimpo(value.replace(/<[^>]*>/g, " "))
     .replace(/\s+/g, " ")
     .trim();
 }

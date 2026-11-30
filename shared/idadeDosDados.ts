@@ -97,18 +97,34 @@ export function calcularPesoPartidaObservada(
   partida: { battleTimeIso: string; eloMedioRank: "mitico" | "lendario" | "mestre" | "abaixo"; todosNivel11: boolean },
   agoraMs: number = Date.now()
 ): number {
+  return pesoDaPartidaNoInstante(Date.parse(partida.battleTimeIso), partida.eloMedioRank, partida.todosNivel11, agoraMs);
+}
+
+/**
+ * O mesmo peso, com o instante já em milissegundos (v195).
+ *
+ * As contas da página liam o instante de cada partida como texto ISO, que se
+ * escrevia a partir do número só para ser lido de volta aqui. Com dezenas de
+ * milhares de partidas por cálculo, essa volta pelo texto era trabalho puro.
+ * A aritmética é a de sempre, pela mesma ordem: o resultado é igual ao bit.
+ */
+export function pesoDaPartidaNoInstante(
+  dataMs: number,
+  eloMedioRank: "mitico" | "lendario" | "mestre" | "abaixo",
+  todosNivel11: boolean,
+  agoraMs: number = Date.now()
+): number {
   const pesoElo =
-    partida.eloMedioRank === "mestre"
+    eloMedioRank === "mestre"
       ? 3.0
-      : partida.eloMedioRank === "lendario"
+      : eloMedioRank === "lendario"
       ? 1.8
-      : partida.eloMedioRank === "mitico"
+      : eloMedioRank === "mitico"
       ? 1.0
       : 0.35;
 
-  const pesoNivel = partida.todosNivel11 ? 1.0 : 0.15;
+  const pesoNivel = todosNivel11 ? 1.0 : 0.15;
 
-  const dataMs = Date.parse(partida.battleTimeIso);
   const diasDecorridos = Number.isFinite(dataMs)
     ? Math.max(0, (agoraMs - dataMs) / (1000 * 60 * 60 * 24))
     : Infinity;

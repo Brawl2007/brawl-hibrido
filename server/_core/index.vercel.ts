@@ -5,6 +5,7 @@ import "dotenv/config";
 import { registarImagensDaBrawlify } from "./imagensDaBrawlify";
 import express from "express";
 import { recolherSeForAltura } from "../observedMatchCollection";
+import { origemDoPedido } from "@shared/agendamentoPartidas";
 import { createServer } from "http";
 import { createExpressMiddleware } from "@trpc/server/adapters/express";
 import { registerOAuthRoutes } from "./oauth";
@@ -79,14 +80,17 @@ export function createApp() {
   /**
    * Recolha de partidas Ranked, uma vez por hora (v190).
    *
-   * Só o GitHub Actions a pede (`.github/workflows/recolher-partidas.yml`). Era
-   * a cada 15 minutos e o site foi pausado em 19/11/2026 por passar o limite de
-   * CPU do plano Hobby. É público de propósito; o que o protege é o intervalo
-   * mínimo entre recolhas (`podeRecolherAgora`).
+   * Pedem-na a Vercel (`schedules` no `vercel.json`, desde a v195) e o GitHub
+   * Actions, de reserva (`.github/workflows/recolher-partidas.yml`). Era a cada
+   * 15 minutos e o site foi pausado em 19/11/2026 por passar o limite de CPU do
+   * plano Hobby; agora o tamanho de cada volta sai do CPU que resta no dia
+   * (`shared/orcamentoDeCpu.ts`). É público de propósito; o que o protege é uma
+   * volta por hora (`podeRecolherAgora`) e o orçamento.
    */
-  app.get("/api/partidas/recolher", async (_req, res) => {
+  app.get("/api/partidas/recolher", async (req, res) => {
     try {
-      const resultado = await recolherSeForAltura("scheduled");
+      const origem = origemDoPedido({ authorization: req.get("authorization"), userAgent: req.get("user-agent") }, process.env.CRON_SECRET);
+      const resultado = await recolherSeForAltura("scheduled", origem);
       res.setHeader("Cache-Control", "no-store");
       res.status(resultado.ok || "saltada" in resultado ? 200 : 503).json(resultado);
     } catch (erro) {
@@ -98,7 +102,7 @@ export function createApp() {
   /** O agendador externo (a cada 15 minutos) já não recolhe: responde sem tocar na base nem gastar CPU. */
   app.get("/api/partidas/agendar", (_req, res) => {
     res.setHeader("Cache-Control", "no-store");
-    res.status(200).json({ ok: false, saltada: true, motivo: "A recolha corre de hora a hora, pedida pelo GitHub Actions." });
+    res.status(200).json({ ok: false, saltada: true, motivo: "A recolha corre de hora a hora, pedida pela Vercel (com o GitHub Actions de reserva)." });
   });
   registarImagensDaBrawlify(app);
   app.post("/api/scheduled/rankedSync", handleRankedSyncScheduled);

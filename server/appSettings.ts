@@ -109,6 +109,55 @@ export async function setSetting(chave: string, valor: string | null) {
   return valor;
 }
 
+async function prepararEscrita() {
+  const db = await getDb();
+  if (!db) throw new Error("Base de dados indisponível: a definição não pode ser guardada.");
+  if (!tabelaPronta) {
+    const pronta = await ensureAppSettingsTable();
+    if (!pronta) throw new Error("Não foi possível preparar a tabela de definições.");
+  }
+  return db;
+}
+
+/**
+ * Soma `n` ao número guardado numa definição, numa só ordem à base (v195).
+ *
+ * Para contadores que várias instâncias aumentam ao mesmo tempo, como o CPU
+ * gasto em cada dia (`server/cpuDoSite.ts`): ler, somar e gravar perderia somas
+ * sempre que duas instâncias o fizessem juntas. Aqui quem soma é a base.
+ */
+export async function somarAoNumero(chave: string, n: number) {
+  const db = await prepararEscrita();
+  const valor = Math.round(n);
+  await db.execute(sql`
+    INSERT INTO app_settings (setting_key, setting_value) VALUES (${chave}, ${String(valor)})
+    ON DUPLICATE KEY UPDATE setting_value = CAST(CAST(COALESCE(setting_value, '0') AS SIGNED) + ${valor} AS CHAR)
+  `);
+  cache.delete(chave);
+}
+
+/** Várias definições numa só leitura, sem cache (v195). As que não existem vêm a null. */
+export async function getSettingsFresh(chaves: readonly string[]): Promise<Map<string, string | null>> {
+  const valores = new Map<string, string | null>(chaves.map((chave) => [chave, null]));
+  if (!chaves.length) return valores;
+  const db = await getDb();
+  if (!db) throw new Error("Base de dados indisponível.");
+  if (!tabelaPronta) await ensureAppSettingsTable();
+  const resultado = await db.execute(sql`SELECT setting_key, setting_value FROM app_settings WHERE setting_key IN (${sql.join(chaves.map((chave) => sql`${chave}`), sql`, `)})`);
+  const rows: unknown = Array.isArray(resultado) ? resultado[0] : resultado;
+  for (const linha of (Array.isArray(rows) ? rows : []) as Array<{ setting_key?: string; setting_value?: string | null }>) {
+    if (typeof linha.setting_key === "string") valores.set(linha.setting_key, linha.setting_value ?? null);
+  }
+  return valores;
+}
+
+/** Apaga as definições de um prefixo cuja chave vem antes de `antesDe` (pela ordem do texto). */
+export async function apagarDefinicoesAntigas(prefixo: string, antesDe: string) {
+  const db = await prepararEscrita();
+  await db.execute(sql`DELETE FROM app_settings WHERE setting_key LIKE ${`${prefixo}%`} AND setting_key < ${antesDe}`);
+  cache.clear();
+}
+
 /** Esquece a cache; a próxima leitura volta à base de dados. */
 export function forgetSettingsCache() {
   cache.clear();

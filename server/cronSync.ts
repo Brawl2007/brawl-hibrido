@@ -7,6 +7,7 @@ import { syncCounterData } from "./counterSync";
 import { garantirArranque } from "./arranque";
 import { fecharExecucoesAbandonadas } from "./db";
 import { setSetting } from "./appSettings";
+import { apagarGastosAntigos, comecarMedidaDeCpu, cpuDesde, somarCpu } from "./cpuDoSite";
 import { RECOLHA_AUTOMATICA_SETTING, type RecolhaAutomatica } from "@shared/recolhaAutomatica";
 
 /**
@@ -154,6 +155,8 @@ export async function handleCronSync(req: Request, res: Response) {
   }
 
   const inicio = Date.now();
+  // O CPU do cron conta para o orçamento do dia, como o da recolha (v195).
+  const medida = comecarMedidaDeCpu();
   const fim = inicio + ORCAMENTO_MS;
   await garantirArranque();
 
@@ -260,5 +263,11 @@ export async function handleCronSync(req: Request, res: Response) {
     console.error(`[Cron] não consegui guardar o registo da recolha: ${error instanceof Error ? error.message : String(error)}`);
   }
 
-  res.json({ ok: true, duracaoMs, ranked: ranked.estado, rankedMs, counters: counters.estado, countersMs, calibracao: calibracao.estado, execucoesFechadas: fechadas });
+  const cpuMs = cpuDesde(medida);
+  await somarCpu("cron", cpuMs);
+  // Uma vez por dia chega para os contadores com mais de 40 dias.
+  await apagarGastosAntigos().catch(() => undefined);
+  console.log(`[Cron] CPU: ${cpuMs} ms`);
+
+  res.json({ ok: true, duracaoMs, cpuMs, ranked: ranked.estado, rankedMs, counters: counters.estado, countersMs, calibracao: calibracao.estado, execucoesFechadas: fechadas });
 }

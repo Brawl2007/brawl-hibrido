@@ -129,14 +129,16 @@ describe("recolha de partidas Ranked a sério (v155)", () => {
     expect(podeRecolherAgora({ lastStatus: "running", lastStartedAt: ha(60) }, agora).pode).toBe(true);
   });
 
-  it("grava tudo em lote e o GitHub Actions pede a recolha à Vercel de hora a hora (v190)", () => {
+  it("grava tudo em lote e a recolha é pedida de hora a hora — pela Vercel desde a v195, com o GitHub de reserva", () => {
     const ler = (caminho: string) => readFileSync(resolve(process.cwd(), caminho), "utf8");
     expect(ler("server/observedMatchCollection.ts")).toContain("recordObservedBattlesBatch(");
     const vercel = ler("server/_core/index.vercel.ts");
     expect(vercel).toContain('app.get("/api/partidas/recolher"');
     // O agendador externo de 15 em 15 minutos já não recolhe.
     expect(vercel.slice(vercel.indexOf('app.get("/api/partidas/agendar"'))).not.toMatch(/^[^\n]*recolherSeForAltura/);
+    // Nos `crons` antigos o Hobby só deixa uma vez por dia; a recolha vai nos `schedules` (ver orcamentoDeCpu.test.ts).
     expect(JSON.parse(ler("vercel.json")).crons.map((cron: { path: string }) => cron.path)).not.toContain("/api/partidas/recolher");
+    expect(JSON.parse(ler("vercel.json")).schedules["recolher-partidas"].path).toBe("/api/partidas/recolher");
     const workflow = ler(".github/workflows/recolher-partidas.yml");
     expect(workflow).toContain(`cron: "${AGENDAMENTO_DAS_PARTIDAS.cron}"`);
     expect(AGENDAMENTO_DAS_PARTIDAS.cron).toBe("7 * * * *");
