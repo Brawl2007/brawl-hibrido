@@ -2821,7 +2821,7 @@ export default function Draft() {
   // A taxa configurada só vale quando a fonte NÃO publica uma para o par; se
   // publicar, ganha a dela. A frase dizia-a como se fosse sempre a que conta.
   const synergyReason = fonteApi.ligada
-    ? "No modo API, a sinergia ainda não dá pontos: entra numa das próximas regras, a somar por cima dos pontos base."
+    ? `No modo API, a sinergia soma até ${regrasDosPontos.regras.sinergia} pontos por aliado já escolhido quando a dupla ganha 50% ou mais e rende acima do esperado pelos dois; a anti-sinergia tira o mesmo.`
     : activeTeamPicks.length
     ? `Sinergia contextual: completa a composição atual; vale ${synergyRate}% do Score de Draft no pick global ${analysisGlobalPickNumber} — ou a percentagem que a fonte publicar para o par, quando publicar.`
     : `Sinergia contextual: no pick global ${analysisGlobalPickNumber ?? 1}, vale ${synergyRate}% quando a relação literal for ativada, ou a percentagem publicada pela fonte para o par.`;
@@ -3184,7 +3184,7 @@ export default function Draft() {
    */
   const synergyRadarEntries = useMemo(
     () => rankedDraftEntries
-      .map((entry) => ({ ...entry, signalValue: entry.signal.scoreBreakdown.synergyPoints }))
+      .map((entry) => ({ ...entry, signalValue: entry.pontosApi ? somaDasRegras(entry.pontosApi.ajustes, "sinergia") : entry.signal.scoreBreakdown.synergyPoints }))
       .filter((entry) => entry.signalValue > 0)
       .sort((left, right) => right.signalValue - left.signalValue),
     [rankedDraftEntries],
@@ -3335,7 +3335,7 @@ export default function Draft() {
                       metric="pontos de sinergia"
                       entries={synergyRadarEntries}
                       reason={synergyReason}
-                      emptyLabel={fonteApi.ligada ? "No modo API a sinergia ainda não dá pontos." : "Ainda ninguém tem sinergia publicada com os teus picks."}
+                      emptyLabel={fonteApi.ligada ? "Ainda nenhuma dupla com os teus picks rende acima do esperado." : "Ainda ninguém tem sinergia publicada com os teus picks."}
                       onSelect={assignBrawler}
                     />
                     <SignalCard
@@ -3344,7 +3344,7 @@ export default function Draft() {
                       metric="pontos de counter"
                       entries={counterRadarEntries}
                       reason={counterReason}
-                      emptyLabel={fonteApi.ligada ? "No modo API o counter ainda não dá pontos." : "Sem picks inimigos, ainda não há a quem responder."}
+                      emptyLabel={fonteApi.ligada ? "Sem picks inimigos, ou sem confrontos que passem a porta." : "Sem picks inimigos, ainda não há a quem responder."}
                       onSelect={assignBrawler}
                     />
                   </div>}

@@ -8,6 +8,7 @@ import { calculateHybridScoresByMap, TOPBRAWL_SOURCE_WEIGHT, WIN_RATE_HYBRID_WEI
 import { montarDadosDoMotorApi } from "@shared/observedMatchupMatrix";
 import {
   REGRAS_DOS_PONTOS_DA_API,
+  ajustesDaApi,
   avaliarConfronto,
   criarParesDaApi,
   descreverAjuste,
@@ -217,5 +218,93 @@ describe("v197 · no ecrã", () => {
     expect(draft).toContain("paresApi, regrasDosPontosDaApi: regrasDosPontos.regras");
     expect(draft).toContain("<InterruptoresDosPares");
     expect(draft).toContain("<PainelDosPontosDaApi");
+  });
+});
+
+/*
+ * v198 — sinergia e anti-sinergia, por cada aliado já escolhido:
+ *  - esperado da dupla: sigmoide(logit(vitória dele) + logit(vitória do aliado)),
+ *    cada uma ajustada pelos jogos (K = 30);
+ *  - dupla ajustada: esperado + (vitória da dupla − esperado) × n / (n + 30);
+ *  - sinergia: dupla ajustada ≥ 50% e acima do esperado; nota da vitória =
+ *    excesso em pontos percentuais ÷ 15; pontos + 15 × nota ÷ 100;
+ *  - anti-sinergia, o espelho: abaixo de 50% e abaixo do esperado; − 15 × nota ÷ 100.
+ */
+describe("v198 · sinergia e anti-sinergia", () => {
+  const ESPERADO_DA_NITA = 52.3077;
+  const paresDasDuplas = criarParesDaApi({
+    confrontos: [],
+    brawlers: [
+      { brawler: "NITA", jogos: 100, vitorias: 53 },
+      { brawler: "POCO", jogos: 100, vitorias: 50 },
+      { brawler: "GUS", jogos: 100, vitorias: 50 },
+      { brawler: "BIBI", jogos: 100, vitorias: 60 },
+    ],
+    // Uma só vez por dupla, com os nomes por ordem, como em produção.
+    sinergias: [
+      { a: "NITA", b: "POCO", jogos: 30, vitorias: 18 },
+      { a: "GUS", b: "NITA", jogos: 50, vitorias: 20 },
+      { a: "BIBI", b: "NITA", jogos: 200, vitorias: 110 },
+    ],
+    priorModo: {
+      brawlers: [{ brawler: "NITA", jogos: 100, vitorias: 53 }, { brawler: "POCO", jogos: 100, vitorias: 50 }],
+      confrontos: [],
+      sinergias: [{ a: "NITA", b: "POCO", jogos: 200, vitorias: 120 }],
+    },
+  });
+  const ajustes = (aliados: string[], regras: Partial<RegrasDosPontosDaApi> = {}) =>
+    ajustesDaApi({ candidato: "Nita", aliados, inimigos: [], pares: paresDasDuplas, regras: { ...REGRAS_DOS_PONTOS_DA_API, ...regras } });
+
+  it("Nita com o Poco, 60% em 30 jogos: esperado 52,3%, ajustada 56,2%, nota 37,2, +5,58 pontos", () => {
+    const [sinergia] = ajustes(["Poco"]);
+    expect(sinergia).toMatchObject({ regra: "sinergia", com: "Poco", rotulo: "Sinergia com Poco" });
+    expect(sinergia.pontos).toBeCloseTo(5.581, 3);
+    expect(descreverAjuste(sinergia)).toBe(`Sinergia com Poco: a dupla ganha 60.0% em 30 jogos (ajustada 56.2%, esperado ${ESPERADO_DA_NITA.toFixed(1)}%) · nota 37.2 → +5.58 pontos`);
+  });
+
+  it("Nita com o Gus, 40% em 50 jogos: anti-sinergia, −8,71 pontos", () => {
+    const [anti] = ajustes(["Gus"]);
+    expect(anti).toMatchObject({ regra: "antiSinergia", com: "Gus", rotulo: "Anti-sinergia com Gus" });
+    expect(anti.pontos).toBeCloseTo(-8.7072, 3);
+  });
+
+  it("uma dupla acima de 50% mas abaixo do esperado (Nita com a Bibi) não conta", () => {
+    const [bibi] = ajustes(["Bibi"]);
+    expect(bibi).toMatchObject({ regra: "sinergia", com: "Bibi", rotulo: "Com Bibi", pontos: 0 });
+    expect(bibi.conta).toContain("não conta");
+  });
+
+  it("a linha da sinergia vale para as duas (0 desliga, 30 dobra) e os pares do modo usam os jogos do modo", () => {
+    expect(ajustes(["Poco", "Gus"], { sinergia: 0 }).filter((a) => a.pontos)).toEqual([]);
+    expect(ajustes(["Poco"], { sinergia: 30 })[0].pontos).toBeCloseTo(2 * 5.581, 3);
+    expect(ajustes(["Gus"], { sinergia: 30 })[0].pontos).toBeCloseTo(2 * -8.7072, 3);
+    const [doModo] = ajustes(["Poco"], { fonte: "modo" });
+    // No modo, o uso chega a 100 com 700 jogos: 200 jogos dão ln(200) ÷ ln(700) = 80,9.
+    expect(doModo.pontos).toBeCloseTo(8.3217, 3);
+    expect(doModo.conta).toContain("200 jogos");
+  });
+
+  it("no ranking, a sinergia soma aos pontos base da Nita", () => {
+    const linhasDaNita = calculateHybridScoresByMap([
+      { brawler: "Nita", map: MAPA, winRate: 53, usage: 5 },
+      { brawler: "Poco", map: MAPA, winRate: 50, usage: 8 },
+      { brawler: "Gus", map: MAPA, winRate: 50, usage: 3 },
+    ], WIN_RATE_HYBRID_WEIGHT, TOPBRAWL_SOURCE_WEIGHT, 0);
+    const lista = rankDraftEntries(linhasDaNita, new Set(["Poco"]), "", "Todos", {
+      dadosApi: montarDadosDoMotorApi(linhasDaNita.map((l) => l.brawler), { partidas: 0, brawlers: [], confrontos: [], sinergias: [] }),
+      paresApi: paresDasDuplas,
+      regrasDosPontosDaApi: REGRAS_DOS_PONTOS_DA_API,
+      allyRows: [linhasDaNita.find((l) => l.brawler === "Poco")!],
+      pickNumber: 3,
+    });
+    const nita = lista.find((e) => e.row.brawler === "Nita")!;
+    expect(nita.finalPoints).toBeCloseTo(nita.basePoints + 5.581, 3);
+  });
+
+  it("o painel tem a linha da sinergia (15 de fábrica)", () => {
+    expect(REGRAS_DOS_PONTOS_DA_API.sinergia).toBe(15);
+    const html = renderToStaticMarkup(createElement(PainelDosPontosDaApi, { regras: REGRAS_DOS_PONTOS_DA_API, onChange: () => {}, onRepor: () => {} }));
+    expect(html).toContain("Sinergia");
+    expect(html).toContain('id="pontos-api-sinergia"');
   });
 });

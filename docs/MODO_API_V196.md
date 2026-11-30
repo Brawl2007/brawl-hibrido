@@ -24,6 +24,15 @@ Por cada inimigo já escolhido (`shared/pontosDaApi.ts`):
 - Counter: `+ linha × nota ÷ 100` (linha de 25). Counterado, o espelho com a vitória do inimigo: `− linha × nota ÷ 100` (linha de 25).
 - Na mesa do Draft, com a API ligada: botões «Porta 55%» e «Pares: Mapa / Modo». As linhas de ajuste (0 a 50) estão em Ajustes → «Regras %».
 
+## Regra 3: sinergia e anti-sinergia (v198)
+
+Por cada aliado já escolhido:
+
+- Esperado da dupla: `sigmoide(logit(vitória dele) + logit(vitória do aliado))`, cada vitória ajustada pelos jogos (K = 30).
+- Dupla ajustada: `esperado + (vitória da dupla − esperado) × n ÷ (n + 30)`.
+- Sinergia: a dupla ajustada ganha 50% ou mais e rende acima do esperado. Nota da vitória = o excesso em pontos percentuais ÷ 15 (até 100); nota do par 70% vitória + 30% uso. Pontos `+ linha × nota ÷ 100` (linha de 15).
+- Anti-sinergia, o espelho: abaixo de 50% e abaixo do esperado. Tira `− linha × nota ÷ 100`, com a mesma linha.
+
 ## Próximas regras
 
-Sinergia (v198), bans (v199) e equilíbrio da equipa (v200), cada uma a somar pontos por cima dos pontos base.
+Bans (v199) e equilíbrio da equipa (v200), cada uma a somar pontos por cima dos pontos base.

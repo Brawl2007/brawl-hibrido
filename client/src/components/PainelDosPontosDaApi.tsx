@@ -34,7 +34,7 @@ export function InterruptoresDosPares({ regras, onChange }: Props) {
  * pontos de um par perfeito (nota 100); 0 desliga a regra.
  */
 export function PainelDosPontosDaApi({ regras, onChange, onRepor }: Props & { onRepor: () => void }) {
-  const barra = (chave: "counter" | "counterado", nome: string, ajuda: string) => (
+  const barra = (chave: "counter" | "counterado" | "sinergia", nome: string, ajuda: string) => (
     <Barra id={`pontos-api-${chave}`} nome={nome} ajuda={ajuda} valor={regras[chave]} min={LINHA_MINIMA} max={LINHA_MAXIMA} passo={1} sufixo=" pts" onChange={(valor) => onChange({ [chave]: valor })} />
   );
   return (
@@ -47,6 +47,7 @@ export function PainelDosPontosDaApi({ regras, onChange, onRepor }: Props & { on
       <div className="motor-grelha">
         {barra("counter", "Counter", "Pontos de um counter perfeito, por cada inimigo já escolhido.")}
         {barra("counterado", "Counterado", "Pontos que tira um inimigo já escolhido que counteia este brawler na perfeição.")}
+        {barra("sinergia", "Sinergia", "Pontos de uma dupla perfeita com um aliado já escolhido; a mesma linha tira na anti-sinergia.")}
       </div>
       <div className="partidas-grupo" role="group" aria-label={`Porta de ${PORTA_DO_COUNTER}%`}>
         <span>Porta de {PORTA_DO_COUNTER}%</span>

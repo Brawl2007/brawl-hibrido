@@ -2103,14 +2103,16 @@ export function perfisTaticosDoDraft(nomes: readonly string[]): Record<string, P
  * referência é fixa: banir ou escolher o líder não põe o seguinte a 100.
  *
  * Por cima, as regras do modo API somam pontos, sem teto (`pontosDaApi.ts`):
- * desde a v197, o counter e o counterado contra os inimigos já escolhidos. Por
- * isso o 1.º da lista pode passar de 100.
+ * o counter e o counterado contra os inimigos já escolhidos (v197) e a
+ * sinergia e a anti-sinergia com os aliados (v198). Por isso o 1.º da lista
+ * pode passar de 100.
  */
 function rankApiEntries<T extends DraftRow>(rows: T[], locked: Set<string>, query: string, context: DraftRankingContext<T>): RankedDraftEntry<T>[] {
   const scoreMaximo = getDraftMaximumHybridScore(rows);
   const pesquisa = query.trim().toLowerCase();
   const regras = normalizarRegrasDosPontosDaApi(context.regrasDosPontosDaApi);
   const inimigos = (context.enemyRows ?? []).map((row) => row.brawler);
+  const aliados = (context.allyRows ?? []).map((row) => row.brawler);
   // O sinal é o do brawler sozinho: no modo API nenhum fator do contexto conta.
   const contextoNeutro: DraftRankingContext<T> = { ...context, allyRows: [], enemyRows: [], bannedNames: [] };
   return rows
@@ -2120,7 +2122,7 @@ function rankApiEntries<T extends DraftRow>(rows: T[], locked: Set<string>, quer
     .map((row) => {
       const score = calculateDraftHybridScore(row);
       const { basePoints } = calculateNormalizedDraftPoints(score, score, scoreMaximo);
-      const ajustes = context.paresApi ? ajustesDaApi({ candidato: row.brawler, inimigos, pares: context.paresApi, regras }) : [];
+      const ajustes = context.paresApi ? ajustesDaApi({ candidato: row.brawler, aliados, inimigos, pares: context.paresApi, regras }) : [];
       return {
         row,
         draftScore: score,

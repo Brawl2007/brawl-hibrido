@@ -18,6 +18,16 @@
  *  - pontos: + linha do counter × nota ÷ 100 (25 por omissão), e o espelho,
  *    − linha do counterado × nota do adversário ÷ 100.
  *
+ * v198 — sinergia e anti-sinergia, por cada aliado já escolhido:
+ *  - esperado da dupla: sigmoide(logit(vitória dele) + logit(vitória do
+ *    aliado)), cada vitória ajustada pelos jogos (K = 30);
+ *  - dupla ajustada: esperado + (vitória da dupla − esperado) × n / (n + 30);
+ *  - sinergia: a dupla ajustada ganha 50% ou mais E rende acima do esperado;
+ *    nota da vitória = o excesso, em pontos percentuais, ÷ 15 (até 100);
+ *    pontos + linha da sinergia × nota ÷ 100 (15 por omissão);
+ *  - anti-sinergia, o espelho: abaixo de 50% E abaixo do esperado; tira
+ *    − linha da sinergia × nota ÷ 100.
+ *
  * Os jogos são os crus, os mesmos que a página «Partidas» mostra (não os
  * ponderados do modelo), para o cartão bater certo com o que se vê lá.
  *
@@ -34,6 +44,8 @@ export type RegrasDosPontosDaApi = {
   counter: number;
   /** Pontos que tira um counterado perfeito, por cada inimigo já escolhido. De 0 a 50. */
   counterado: number;
+  /** v198: pontos de uma sinergia perfeita (e os que tira uma anti-sinergia), por cada aliado. De 0 a 50. */
+  sinergia: number;
   /** A porta de 55%: ligada, um confronto só conta com 55% ou mais de vitória ajustada. */
   portaDoCounter: boolean;
   /** De onde vêm os jogos dos pares: do mapa escolhido ou de todos os mapas do modo dele. */
@@ -43,6 +55,7 @@ export type RegrasDosPontosDaApi = {
 export const REGRAS_DOS_PONTOS_DA_API: Readonly<RegrasDosPontosDaApi> = Object.freeze({
   counter: 25,
   counterado: 25,
+  sinergia: 15,
   portaDoCounter: true,
   fonte: "mapa",
 });
@@ -51,7 +64,7 @@ export const REGRAS_DOS_PONTOS_DA_API: Readonly<RegrasDosPontosDaApi> = Object.f
 export const LINHA_MINIMA = 0;
 export const LINHA_MAXIMA = 50;
 
-const LINHAS = ["counter", "counterado"] as const satisfies ReadonlyArray<keyof RegrasDosPontosDaApi>;
+const LINHAS = ["counter", "counterado", "sinergia"] as const satisfies ReadonlyArray<keyof RegrasDosPontosDaApi>;
 
 /** Qualquer valor estragado volta ao de fábrica; os outros ficam dentro dos limites. */
 export function normalizarRegrasDosPontosDaApi(valor?: unknown): RegrasDosPontosDaApi {
@@ -74,6 +87,8 @@ export const PP_PARA_A_NOTA_MAXIMA = 15;
 export const JOGOS_PARA_O_USO_MAXIMO: Readonly<Record<FonteDosPares, number>> = Object.freeze({ mapa: 200, modo: 700 });
 /** A porta do counter e do counterado, em % de vitória ajustada. */
 export const PORTA_DO_COUNTER = 55;
+/** A porta da sinergia: a dupla tem de ganhar pelo menos isto (a anti-sinergia, menos). */
+export const PORTA_DA_SINERGIA = 50;
 /** O peso da vitória na nota de um par; o resto é o uso. */
 const PESO_DA_VITORIA = 0.7;
 
@@ -120,13 +135,56 @@ export function avaliarConfronto(contagem: Contagem, fonte: FonteDosPares, porta
   return { jogos: contagem.jogos, vitoria, ajustada, notaDaVitoria: daVitoria, notaDoUso: doUso, nota, passaAPorta };
 }
 
+export type AvaliacaoDaDupla = {
+  jogos: number;
+  /** A vitória medida da dupla, em %. */
+  vitoria: number;
+  /** O que se esperava da dupla pelas vitórias dos dois, em %. */
+  esperado: number;
+  ajustada: number;
+  /** A dupla ajustada menos o esperado, em pontos percentuais. */
+  excesso: number;
+  notaDaVitoria: number;
+  notaDoUso: number;
+  /** De 0 a 100. É 0 quando a dupla não passa a porta dela. */
+  nota: number;
+  /** +1 sinergia, −1 anti-sinergia, 0 não conta. */
+  sentido: 1 | -1 | 0;
+};
+
+const logit = (p: number) => {
+  const limitada = limitar(p, 0.02, 0.98);
+  return Math.log(limitada / (1 - limitada));
+};
+const sigmoide = (x: number) => 1 / (1 + Math.exp(-x));
+/** A vitória de um brawler (fração), ajustada pelos jogos; 50% sem jogos. */
+const vitoriaDoBrawler = (contagem: Contagem | null) =>
+  contagem && contagem.jogos > 0 ? vitoriaAjustada((contagem.vitorias / contagem.jogos) * 100, contagem.jogos) / 100 : 0.5;
+
+/** Uma dupla, com as vitórias de cada um dos dois sozinho para o esperado. */
+export function avaliarDupla(dupla: Contagem, dele: Contagem | null, doAliado: Contagem | null, fonte: FonteDosPares): AvaliacaoDaDupla {
+  const vitoria = dupla.jogos > 0 ? (dupla.vitorias / dupla.jogos) * 100 : 50;
+  const esperado = sigmoide(logit(vitoriaDoBrawler(dele)) + logit(vitoriaDoBrawler(doAliado))) * 100;
+  const ajustada = dupla.jogos > 0 ? esperado + ((vitoria - esperado) * dupla.jogos) / (dupla.jogos + JOGOS_DE_CONFIANCA) : esperado;
+  const excesso = ajustada - esperado;
+  const sentido = ajustada >= PORTA_DA_SINERGIA - 1e-9 && excesso > 0 ? 1 : ajustada < PORTA_DA_SINERGIA && excesso < 0 ? -1 : 0;
+  const daVitoria = limitar(Math.abs(excesso) / PP_PARA_A_NOTA_MAXIMA, 0, 1) * 100;
+  const doUso = notaDoUso(dupla.jogos, fonte);
+  const nota = sentido ? PESO_DA_VITORIA * daVitoria + (1 - PESO_DA_VITORIA) * doUso : 0;
+  return { jogos: dupla.jogos, vitoria, esperado, ajustada, excesso, notaDaVitoria: daVitoria, notaDoUso: doUso, nota, sentido };
+}
+
 /** As contagens cruas das partidas do mapa e do modo, prontas a consultar. */
 export type ParesDaApi = {
   /** Os jogos de `a` contra `b` e as vitórias de `a`. */
   confronto: (a: string, b: string, fonte: FonteDosPares) => Contagem | null;
+  /** v198: os jogos de `a` e `b` na mesma equipa e as vitórias da dupla. */
+  dupla: (a: string, b: string, fonte: FonteDosPares) => Contagem | null;
+  /** v198: os jogos e as vitórias de um brawler. */
+  brawler: (nome: string, fonte: FonteDosPares) => Contagem | null;
 };
 
-type DadosDosPares = Pick<DadosApiParaMotor, "confrontos" | "priorModo">;
+type DadosDosPares = Pick<DadosApiParaMotor, "confrontos" | "priorModo"> & Partial<Pick<DadosApiParaMotor, "sinergias" | "brawlers">>;
 
 /** A API escreve os nomes em maiúsculas («MR. P»); o site em «Mr. P». */
 const chave = (nome: string) => nome.toLowerCase().replace(/[^a-z0-9]/g, "");
@@ -138,6 +196,16 @@ export function criarParesDaApi(dados: DadosDosPares): ParesDaApi {
     return indice;
   };
   const confrontos = { mapa: indexar(dados.confrontos), modo: indexar(dados.priorModo?.confrontos ?? []) };
+  // As duplas vêm uma só vez, com os nomes por ordem: a chave também.
+  const indexarDuplas = (lista: readonly { a: string; b: string; jogos: number; vitorias: number }[]) => {
+    const indice = new Map<string, Contagem>();
+    for (const linha of lista) indice.set([chave(linha.a), chave(linha.b)].sort().join(":"), { jogos: linha.jogos, vitorias: linha.vitorias });
+    return indice;
+  };
+  const duplas = { mapa: indexarDuplas(dados.sinergias ?? []), modo: indexarDuplas(dados.priorModo?.sinergias ?? []) };
+  const indexarBrawlers = (lista: readonly { brawler: string; jogos: number; vitorias: number }[]) =>
+    new Map(lista.map((linha) => [chave(linha.brawler), { jogos: linha.jogos, vitorias: linha.vitorias }]));
+  const brawlers = { mapa: indexarBrawlers(dados.brawlers ?? []), modo: indexarBrawlers(dados.priorModo?.brawlers ?? []) };
   return {
     confronto(a, b, fonte) {
       const indice = confrontos[fonte];
@@ -147,10 +215,16 @@ export function criarParesDaApi(dados: DadosDosPares): ParesDaApi {
       const inverso = indice.get(`${chave(b)}:${chave(a)}`);
       return inverso ? { jogos: inverso.jogos, vitorias: inverso.jogos - inverso.vitorias } : null;
     },
+    dupla(a, b, fonte) {
+      return duplas[fonte].get([chave(a), chave(b)].sort().join(":")) ?? null;
+    },
+    brawler(nome, fonte) {
+      return brawlers[fonte].get(chave(nome)) ?? null;
+    },
   };
 }
 
-export type RegraDaApi = "counter" | "counterado";
+export type RegraDaApi = "counter" | "counterado" | "sinergia" | "antiSinergia";
 
 /** Uma linha do cartão: a regra, com quem, a conta por extenso e os pontos que somou. */
 export type AjusteDaApi = {
@@ -175,7 +249,7 @@ const descreverPar = (par: AvaliacaoDoPar) => `${umaCasa(par.vitoria)}% em ${par
  * Os ajustes de um candidato. Só entram os pares com jogos; com a porta
  * ligada e um confronto entre 45% e 55%, fica uma linha a dizer que não conta.
  */
-export function ajustesDaApi(p: { candidato: string; inimigos: readonly string[]; pares: ParesDaApi; regras: RegrasDosPontosDaApi }): AjusteDaApi[] {
+export function ajustesDaApi(p: { candidato: string; aliados?: readonly string[]; inimigos: readonly string[]; pares: ParesDaApi; regras: RegrasDosPontosDaApi }): AjusteDaApi[] {
   const { candidato, pares, regras } = p;
   const ajustes: AjusteDaApi[] = [];
   for (const inimigo of p.inimigos) {
@@ -194,6 +268,16 @@ export function ajustesDaApi(p: { candidato: string; inimigos: readonly string[]
     if (!counter && !counterado && regras.portaDoCounter && !dele.passaAPorta && !doInimigo.passaAPorta) {
       ajustes.push({ regra: "counter", com: inimigo, rotulo: `Contra ${inimigo}`, conta: `${descreverPar(dele)}: fora da porta de ${PORTA_DO_COUNTER}%, não conta`, pontos: 0 });
     }
+  }
+  for (const aliado of p.aliados ?? []) {
+    const contagem = pares.dupla(candidato, aliado, regras.fonte);
+    if (!contagem || contagem.jogos <= 0) continue;
+    const dupla = avaliarDupla(contagem, pares.brawler(candidato, regras.fonte), pares.brawler(aliado, regras.fonte), regras.fonte);
+    const conta = `a dupla ganha ${umaCasa(dupla.vitoria)}% em ${dupla.jogos} jogos (ajustada ${umaCasa(dupla.ajustada)}%, esperado ${umaCasa(dupla.esperado)}%)`;
+    const pontos = (dupla.sentido * regras.sinergia * dupla.nota) / 100;
+    if (pontos > 0) ajustes.push({ regra: "sinergia", com: aliado, rotulo: `Sinergia com ${aliado}`, conta: `${conta} · nota ${umaCasa(dupla.nota)}`, pontos });
+    else if (pontos < 0) ajustes.push({ regra: "antiSinergia", com: aliado, rotulo: `Anti-sinergia com ${aliado}`, conta: `${conta} · nota ${umaCasa(dupla.nota)}`, pontos });
+    else if (!dupla.sentido) ajustes.push({ regra: "sinergia", com: aliado, rotulo: `Com ${aliado}`, conta: `${conta}: não conta`, pontos: 0 });
   }
   return ajustes;
 }
