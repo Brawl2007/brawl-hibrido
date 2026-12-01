@@ -66,7 +66,7 @@ export function PainelDosPontosDaApi({ regras, onChange, onRepor }: Props & { on
         {barra("counterado", "Counterado", "Pontos que tira um inimigo já escolhido que counteia este brawler na perfeição.")}
         {barra("sinergia", "Sinergia", "Pontos de uma dupla perfeita com um aliado já escolhido; a mesma linha tira na anti-sinergia.")}
         {barra("ban", "Alívio do ban", "Pontos por cada counter perfeito deste brawler que foi banido.")}
-        {barra("equilibrio", "Equilíbrio da equipa", "25 = −15 se a equipa completa fica sem mid ou sem lane e −5 por aliado da mesma classe; 0 desliga; 50 = o dobro.")}
+        {barra("equilibrio", "Equilíbrio da equipa", "25 = +15 a quem dá o mid ou a lane que falta à equipa (um flex dá os dois), −15 se a equipa completa fica sem mid ou sem lane e −5 por aliado da mesma classe; 0 desliga; 50 = o dobro.")}
       </div>
       <div className="partidas-grupo" role="group" aria-label={`Porta de ${PORTA_DO_COUNTER}%`}>
         <span>Porta de {PORTA_DO_COUNTER}%</span>

@@ -42,6 +42,10 @@
  *  - −5 por cada aliado da mesma classe;
  *  - uma só linha: 25 = estes valores, 0 desliga, 50 = o dobro.
  *
+ * v202 — o equilíbrio também dá pontos: com um aliado ou mais, se a equipa
+ * ainda não tem mid, um mid ou um flex ganha +15; se não tem lane, uma lane
+ * ou um flex ganha +15 (a mesma linha). Os descontos da v200 ficam.
+ *
  * v201 — com a porta desligada, um par conta pela soma dos dois lados:
  *  - o counter e o counterado do mesmo inimigo ficam numa linha, com a soma
  *    (Mortis contra Rico: +15,48 − 6,02 = +9,46). O uso é o mesmo nos dois
@@ -384,6 +388,19 @@ export function equilibrioDaEquipa(p: { candidato: string; aliados: readonly str
   const fator = p.linha / LINHA_DO_EQUILIBRIO_NORMAL;
   if (!(fator > 0)) return [];
   const ajustes: AjusteDaApi[] = [];
+  // v202: com um aliado ou mais, quem dá o mid ou a lane que ainda falta ganha pontos.
+  if (p.aliados.length) {
+    const dosAliados = p.aliados.map(p.papelDe);
+    const temMid = dosAliados.some((papel) => papel === "mid" || papel === "flex");
+    const temLane = dosAliados.some((papel) => papel === "side" || papel === "flex");
+    const papel = p.papelDe(p.candidato);
+    const equipaAgora = `a equipa tem ${p.aliados.map((aliado, i) => `${NOME_DO_PAPEL[dosAliados[i]]} (${aliado})`).join(", ")}`;
+    if (!temMid && (papel === "mid" || papel === "flex")) {
+      ajustes.push({ regra: "equilibrio", com: "falta-mid", rotulo: "Dá o mid que falta", conta: `${equipaAgora} e ainda não tem mid`, pontos: PONTOS_SEM_MID_OU_LANE * fator });
+    } else if (!temLane && (papel === "side" || papel === "flex")) {
+      ajustes.push({ regra: "equilibrio", com: "falta-lane", rotulo: "Dá a lane que falta", conta: `${equipaAgora} e ainda não tem lane`, pontos: PONTOS_SEM_MID_OU_LANE * fator });
+    }
+  }
   const equipa = [...p.aliados, p.candidato];
   if (equipa.length >= 3) {
     const papeis = equipa.map(p.papelDe);
