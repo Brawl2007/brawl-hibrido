@@ -158,13 +158,15 @@ describe("v197 · counter e counterado no Draft", () => {
     expect(piper.pontosApi!.ajustes[0].conta).toBe("52.5% em 1922 jogos (ajustada 52.5%): fora da porta de 55%, não conta");
   });
 
-  it("sem a porta, o Piper ganha a parte do uso no counter e perde-a no counterado", () => {
+  it("sem a porta, o Piper fica com uma linha só: o uso do counter e o do counterado anulam-se (v201)", () => {
     const piper = de(ranking({ portaDoCounter: false }), "Piper");
-    const counter = piper.pontosApi!.ajustes.find((a) => a.regra === "counter")!;
-    const counterado = piper.pontosApi!.ajustes.find((a) => a.regra === "counterado")!;
-    expect(counter.pontos).toBeCloseTo((25 * avaliarConfronto({ jogos: 1922, vitorias: 1009 }, "mapa", false).nota) / 100, 10);
-    expect(counterado.pontos).toBeCloseTo(-25 * 0.3, 10);
-    expect(piper.finalPoints).toBeCloseTo(100 + counter.pontos + counterado.pontos, 10);
+    expect(piper.pontosApi!.ajustes).toHaveLength(1);
+    const [par] = piper.pontosApi!.ajustes;
+    expect(par).toMatchObject({ regra: "counter", com: "Shade", rotulo: "Counter contra Shade" });
+    const dele = avaliarConfronto({ jogos: 1922, vitorias: 1009 }, "mapa", false);
+    expect(par.pontos).toBeCloseTo((25 * dele.nota) / 100 - 25 * 0.3, 10);
+    expect(par.pontos).toBeCloseTo((25 * 0.7 * dele.notaDaVitoria) / 100, 10);
+    expect(piper.finalPoints).toBeCloseTo(100 + par.pontos, 10);
   });
 
   it("as linhas de ajuste: 0 desliga, 50 dobra; cada regra tem a sua", () => {
@@ -432,5 +434,106 @@ describe("v200 · equilíbrio da equipa", () => {
     expect(bull.finalPoints).toBe(bull.basePoints);
     const html = renderToStaticMarkup(createElement(PainelDosPontosDaApi, { regras: REGRAS_DOS_PONTOS_DA_API, onChange: () => {}, onRepor: () => {} }));
     expect(html).toContain('id="pontos-api-equilibrio"');
+  });
+});
+
+/*
+ * v201 — com a porta desligada, um par conta pela soma dos dois lados.
+ *
+ * O dono do site viu no cartão do Mortis «Counter contra Rico +15,48» e
+ * «Counterado por Rico −6,02», e no do Rico um «Counter contra Mortis +6,02»
+ * com o Rico a perder 59,4% dos jogos. O uso (os jogos do par) é o mesmo nos
+ * dois sentidos: não diz quem ganha, por isso anula-se, e o par fica numa
+ * linha só com a soma (15,48 − 6,02 = 9,46). Os bans e a ameaça ao pick
+ * seguem o mesmo critério: só conta o que o outro ganha a mais.
+ * Com a porta ligada nada muda: só um dos lados pode passar os 55%.
+ */
+describe("v201 · porta desligada: uma linha por par, com a soma", () => {
+  const paresDoModo = criarParesDaApi({
+    confrontos: [],
+    priorModo: {
+      brawlers: [],
+      sinergias: [],
+      confrontos: [
+        { a: "MORTIS", b: "RICO", jogos: 192, vitorias: 114 },
+        { a: "RICO", b: "MORTIS", jogos: 192, vitorias: 78 },
+      ],
+    },
+  });
+  const cartao = (candidato: string, inimigo: string, portaDoCounter: boolean) =>
+    ajustesDaApi({ candidato, inimigos: [inimigo], pares: paresDoModo, regras: { ...REGRAS_DOS_PONTOS_DA_API, fonte: "modo", portaDoCounter } });
+
+  it("Mortis contra Rico (59,4% em 192 jogos do modo): +15,48 − 6,02 = +9,46, numa linha", () => {
+    const mortis = cartao("Mortis", "Rico", false);
+    expect(mortis).toHaveLength(1);
+    expect(mortis[0]).toMatchObject({ regra: "counter", com: "Rico", rotulo: "Counter contra Rico" });
+    expect(mortis[0].pontos).toBeCloseTo(9.4595, 4);
+    expect(descreverAjuste(mortis[0])).toBe("Counter contra Rico: 59.4% em 192 jogos (ajustada 58.1%) · soma do counter (+15.48) e do counterado (−6.02) → +9.46 pontos");
+  });
+
+  it("do lado do Rico, o espelho: −9,46, sem um «counter» a favor de quem perde", () => {
+    const rico = cartao("Rico", "Mortis", false);
+    expect(rico).toHaveLength(1);
+    expect(rico[0]).toMatchObject({ regra: "counterado", com: "Mortis", rotulo: "Counterado por Mortis" });
+    expect(rico[0].pontos).toBeCloseTo(-9.4595, 4);
+    expect(descreverAjuste(rico[0])).toBe("Counterado por Mortis: Mortis ganha 59.4% em 192 jogos (ajustada 58.1%) · soma do counter (+6.02) e do counterado (−15.48) → −9.46 pontos");
+  });
+
+  it("com a porta ligada fica como estava: +15,48 para o Mortis e −15,48 para o Rico", () => {
+    const [mortis] = cartao("Mortis", "Rico", true);
+    expect(mortis).toMatchObject({ regra: "counter", rotulo: "Counter contra Rico" });
+    expect(mortis.pontos).toBeCloseTo(15.4785, 4);
+    const rico = cartao("Rico", "Mortis", true);
+    expect(rico).toHaveLength(1);
+    expect(rico[0]).toMatchObject({ regra: "counterado", rotulo: "Counterado por Mortis" });
+    expect(rico[0].pontos).toBeCloseTo(-15.4785, 4);
+  });
+
+  it("um par empatado (150 de 300 no modo) diz que não conta", () => {
+    const brock = de(ranking({ fonte: "modo", portaDoCounter: false }), "Brock");
+    expect(brock.finalPoints).toBeCloseTo(BASE_DO_BROCK, 10);
+    expect(brock.pontosApi!.ajustes).toEqual([expect.objectContaining({ regra: "counter", com: "Shade", rotulo: "Contra Shade", pontos: 0 })]);
+    expect(brock.pontosApi!.ajustes[0].conta).toContain("empata, não conta");
+  });
+
+  const paresDosBans = criarParesDaApi({
+    confrontos: [
+      ...confrontos,
+      { a: "COLT", b: "PIPER", jogos: 80, vitorias: 60 },
+      { a: "PIPER", b: "COLT", jogos: 80, vitorias: 20 },
+    ],
+  });
+  const naMesa = (extra: Partial<DraftRankingContext<(typeof linhas)[number]>>, bloqueados: string[], regras: Partial<RegrasDosPontosDaApi>) =>
+    rankDraftEntries(linhas, new Set(bloqueados), "", "Todos", { ...contexto(regras, { enemyRows: [], ...extra }), paresApi: paresDosBans });
+
+  it("bans sem a porta: o Shade banido alivia o Colt só pelo que ganha a mais, + 10 × 0,7 × 95,2 ÷ 100 = +6,67", () => {
+    const colt = de(naMesa({ bannedNames: ["Shade"] }, ["Shade"], { portaDoCounter: false }), "Colt");
+    expect(colt.pontosApi!.ajustes).toEqual([expect.objectContaining({ regra: "alivioDoBan", com: "Shade" })]);
+    expect(colt.pontosApi!.ajustes[0].pontos).toBeCloseTo(6.6667, 3);
+    expect(descreverAjuste(colt.pontosApi!.ajustes[0])).toBe("Ban de Shade: Shade ganhava 75.0% em 40 jogos (ajustada 64.3%) · nota 87.6, menos a de Colt contra ele (20.9) → +6.67 pontos");
+  });
+
+  it("bans sem a porta: banir quem perde contra o candidato não alivia nada (o Shade perde 63,5% contra o Brock)", () => {
+    const brock = de(naMesa({ bannedNames: ["Shade"] }, ["Shade"], { portaDoCounter: false }), "Brock");
+    expect(brock.pontosApi!.ajustes.filter((a) => a.pontos)).toEqual([]);
+    expect(brock.finalPoints).toBeCloseTo(BASE_DO_BROCK, 10);
+  });
+
+  it("ameaça ao pick sem a porta: o Colt contra o Piper (75% em 80 jogos) vale + 25 × 0,7 × 100 ÷ 100 = +17,50", () => {
+    const colt = de(naMesa({ faseDoDraft: "ban", brawlerPretendido: "Piper", pickNumber: 1, completedPickCount: 0 }, [], { portaDoCounter: false }), "Colt");
+    expect(colt.pontosApi!.ajustes).toEqual([expect.objectContaining({ regra: "ameacaAoPretendido", com: "Piper" })]);
+    expect(colt.pontosApi!.ajustes[0].pontos).toBeCloseTo(17.5, 3);
+    // Quem perde contra o Piper não o ameaça, mesmo com muitos jogos: o Shade (47,5% em 1.922).
+    const shade = naMesa({ faseDoDraft: "ban", brawlerPretendido: "Piper", pickNumber: 1, completedPickCount: 0 }, [], { portaDoCounter: false }).find((e) => e.row.brawler === "Shade")!;
+    expect(shade.finalPoints).toBe(shade.basePoints);
+  });
+
+  it("o painel explica a porta desligada como a soma dos dois lados, sem dizer que o uso soma sempre", () => {
+    const html = renderToStaticMarkup(createElement(PainelDosPontosDaApi, { regras: REGRAS_DOS_PONTOS_DA_API, onChange: () => {}, onRepor: () => {} }));
+    expect(html).toContain("anula-se");
+    expect(html).not.toContain("soma sempre");
+    const botao = renderToStaticMarkup(createElement(InterruptoresDosPares, { regras: { ...REGRAS_DOS_PONTOS_DA_API, portaDoCounter: false }, onChange: () => {} }));
+    expect(botao).toContain("diferença das vitórias");
+    expect(botao).not.toContain("pouca vitória");
   });
 });

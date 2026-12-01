@@ -14,7 +14,7 @@
  *    modo, até 100 (cerca do 1% dos pares com mais jogos, medido a 30/11);
  *  - nota do par: 70% a da vitória + 30% a do uso;
  *  - porta de 55% (um interruptor, ligado por omissão): abaixo de 55% de
- *    vitória ajustada, o par não conta. Desligada, o uso soma sempre;
+ *    vitória ajustada, o par não conta. Desligada, ver a v201;
  *  - pontos: + linha do counter × nota ÷ 100 (25 por omissão), e o espelho,
  *    − linha do counterado × nota do adversário ÷ 100.
  *
@@ -41,6 +41,14 @@
  *    lane; um flex conta para as duas;
  *  - −5 por cada aliado da mesma classe;
  *  - uma só linha: 25 = estes valores, 0 desliga, 50 = o dobro.
+ *
+ * v201 — com a porta desligada, um par conta pela soma dos dois lados:
+ *  - o counter e o counterado do mesmo inimigo ficam numa linha, com a soma
+ *    (Mortis contra Rico: +15,48 − 6,02 = +9,46). O uso é o mesmo nos dois
+ *    sentidos e anula-se: sobra a diferença das vitórias;
+ *  - alívio do ban e ameaça ao pick: só o que o outro ganha a mais, a nota
+ *    dele menos a do candidato (nunca abaixo de 0);
+ *  - com a porta ligada nada muda: só um dos lados pode passar os 55%.
  *
  * Os jogos são os crus, os mesmos que a página «Partidas» mostra (não os
  * ponderados do modelo), para o cartão bater certo com o que se vê lá.
@@ -271,6 +279,12 @@ export function descreverAjuste(ajuste: AjusteDaApi) {
 
 const descreverPar = (par: AvaliacaoDoPar) => `${umaCasa(par.vitoria)}% em ${par.jogos} jogos (ajustada ${umaCasa(par.ajustada)}%)`;
 
+/** O mesmo par visto do outro lado: os mesmos jogos, e as vitórias são as derrotas. */
+const inverter = (contagem: Contagem): Contagem => ({ jogos: contagem.jogos, vitorias: contagem.jogos - contagem.vitorias });
+
+/** v201: a nota do outro lado, que se desconta (só aparece com a porta desligada). */
+const menosADe = (nome: string, par: AvaliacaoDoPar) => (par.nota ? `, menos a de ${nome} contra ele (${umaCasa(par.nota)})` : "");
+
 /**
  * Os ajustes de um candidato. Só entram os pares com jogos; com a porta
  * ligada e um confronto entre 45% e 55%, fica uma linha a dizer que não conta.
@@ -297,9 +311,11 @@ export function ajustesDaApi(p: {
     const contagem = pares.confronto(candidato, p.pretendido, regras.fonte);
     if (!contagem || contagem.jogos <= 0) return ajustes;
     const ameaca = avaliarConfronto(contagem, regras.fonte, regras.portaDoCounter);
-    const pontos = (regras.counter * ameaca.nota) / 100;
+    const doPretendido = avaliarConfronto(inverter(contagem), regras.fonte, regras.portaDoCounter);
+    // v201: só conta o que ele ganha a mais; o uso é o mesmo para os dois e anula-se.
+    const pontos = Math.max(0, (regras.counter * (ameaca.nota - doPretendido.nota)) / 100);
     ajustes.push(pontos
-      ? { regra: "ameacaAoPretendido", com: p.pretendido, rotulo: `Ameaça a ${p.pretendido}`, conta: `${descreverPar(ameaca)} contra ${p.pretendido} · nota ${umaCasa(ameaca.nota)}`, pontos }
+      ? { regra: "ameacaAoPretendido", com: p.pretendido, rotulo: `Ameaça a ${p.pretendido}`, conta: `${descreverPar(ameaca)} contra ${p.pretendido} · nota ${umaCasa(ameaca.nota)}${menosADe(p.pretendido, doPretendido)}`, pontos }
       : { regra: "ameacaAoPretendido", com: p.pretendido, rotulo: `Contra ${p.pretendido}`, conta: `${descreverPar(ameaca)}: não ameaça o teu pick`, pontos: 0 });
     return ajustes;
   }
@@ -307,9 +323,23 @@ export function ajustesDaApi(p: {
     const contagem = pares.confronto(candidato, inimigo, regras.fonte);
     if (!contagem || contagem.jogos <= 0) continue;
     const dele = avaliarConfronto(contagem, regras.fonte, regras.portaDoCounter);
-    const doInimigo = avaliarConfronto({ jogos: contagem.jogos, vitorias: contagem.jogos - contagem.vitorias }, regras.fonte, regras.portaDoCounter);
+    const doInimigo = avaliarConfronto(inverter(contagem), regras.fonte, regras.portaDoCounter);
     const counter = (regras.counter * dele.nota) / 100;
     const counterado = -(regras.counterado * doInimigo.nota) / 100;
+    if (counter && counterado) {
+      // v201: os dois lados do mesmo par (só com a porta desligada) ficam numa
+      // linha, com a soma. O uso é o mesmo para os dois e anula-se.
+      const liquido = counter + counterado;
+      const soma = ` · soma do counter (${comSinal(counter)}) e do counterado (${comSinal(counterado)})`;
+      if (liquido > 0) {
+        ajustes.push({ regra: "counter", com: inimigo, rotulo: `Counter contra ${inimigo}`, conta: `${descreverPar(dele)}${soma}`, pontos: liquido });
+      } else if (liquido < 0) {
+        ajustes.push({ regra: "counterado", com: inimigo, rotulo: `Counterado por ${inimigo}`, conta: `${inimigo} ganha ${descreverPar(doInimigo)}${soma}`, pontos: liquido });
+      } else {
+        ajustes.push({ regra: "counter", com: inimigo, rotulo: `Contra ${inimigo}`, conta: `${descreverPar(dele)}${soma}: empata, não conta`, pontos: 0 });
+      }
+      continue;
+    }
     if (counter) {
       ajustes.push({ regra: "counter", com: inimigo, rotulo: `Counter contra ${inimigo}`, conta: `${descreverPar(dele)} · nota ${umaCasa(dele.nota)}`, pontos: counter });
     }
@@ -335,8 +365,10 @@ export function ajustesDaApi(p: {
     const contagem = pares.confronto(banido, candidato, regras.fonte);
     if (!contagem || contagem.jogos <= 0) continue;
     const doBanido = avaliarConfronto(contagem, regras.fonte, regras.portaDoCounter);
-    const pontos = (regras.ban * doBanido.nota) / 100;
-    if (pontos) ajustes.push({ regra: "alivioDoBan", com: banido, rotulo: `Ban de ${banido}`, conta: `${banido} ganhava ${descreverPar(doBanido)} · nota ${umaCasa(doBanido.nota)}`, pontos });
+    const doCandidato = avaliarConfronto(inverter(contagem), regras.fonte, regras.portaDoCounter);
+    // v201: só alivia o que o banido ganhava a mais; o uso é o mesmo para os dois e anula-se.
+    const pontos = Math.max(0, (regras.ban * (doBanido.nota - doCandidato.nota)) / 100);
+    if (pontos) ajustes.push({ regra: "alivioDoBan", com: banido, rotulo: `Ban de ${banido}`, conta: `${banido} ganhava ${descreverPar(doBanido)} · nota ${umaCasa(doBanido.nota)}${menosADe(candidato, doCandidato)}`, pontos });
   }
   if (p.papelDe && p.classeDe) {
     ajustes.push(...equilibrioDaEquipa({ candidato, aliados: p.aliados ?? [], papelDe: p.papelDe, classeDe: p.classeDe, linha: regras.equilibrio }));

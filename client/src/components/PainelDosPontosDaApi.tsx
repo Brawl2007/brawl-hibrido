@@ -17,7 +17,7 @@ export function InterruptoresDosPares({ regras, onChange }: Props) {
         type="button"
         aria-pressed={regras.portaDoCounter}
         className={regras.portaDoCounter ? "is-active" : ""}
-        title={regras.portaDoCounter ? `Ligada: um confronto só conta com ${PORTA_DO_COUNTER}% ou mais de vitória ajustada. Toca para desligar.` : "Desligada: o uso do par soma mesmo com pouca vitória. Toca para ligar."}
+        title={regras.portaDoCounter ? `Ligada: um confronto só conta com ${PORTA_DO_COUNTER}% ou mais de vitória ajustada. Toca para desligar.` : "Desligada: cada par conta pela diferença das vitórias (o uso anula-se). Toca para ligar."}
         onClick={() => onChange({ portaDoCounter: !regras.portaDoCounter })}
       >
         Porta {PORTA_DO_COUNTER}%
@@ -74,8 +74,9 @@ export function PainelDosPontosDaApi({ regras, onChange, onRepor }: Props & { on
         <button type="button" aria-pressed={!regras.portaDoCounter} className={regras.portaDoCounter ? "" : "is-active"} onClick={() => onChange({ portaDoCounter: false })}>Desligada</button>
       </div>
       <p className="mesa-painel-nota">
-        Ligada, um confronto só conta com {PORTA_DO_COUNTER}% ou mais de vitória ajustada (no counter e no counterado).
-        Desligada, o uso do par soma sempre.
+        Ligada, um confronto só conta com {PORTA_DO_COUNTER}% ou mais de vitória ajustada (no counter, no counterado e nos
+        bans), com a nota inteira. Desligada, cada par conta dos dois lados e fica numa linha só, com a soma: o uso é o
+        mesmo para os dois e anula-se, e sobra a diferença das vitórias.
       </p>
       <div className="partidas-grupo" role="group" aria-label="De onde vêm os jogos dos pares">
         <span>Jogos</span>

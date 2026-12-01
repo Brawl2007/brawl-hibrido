@@ -20,7 +20,7 @@ Por cada inimigo já escolhido (`shared/pontosDaApi.ts`):
 - Vitória ajustada: `50 + (vitória − 50) × n ÷ (n + 30)`, com `n` os jogos do par (os mesmos da página «Partidas»).
 - Nota da vitória: 50% vale 0 e 65% vale 100. Nota do uso: `ln(n) ÷ ln(200)` com os pares do mapa, ou `ln(700)` com os do modo, até 100.
 - Nota do par: 70% vitória + 30% uso.
-- Porta de 55% (ligada por omissão): abaixo de 55% de vitória ajustada, o par não conta. Desligada, o uso soma sempre.
+- Porta de 55% (ligada por omissão): abaixo de 55% de vitória ajustada, o par não conta. Desligada, ver «Porta desligada (v201)».
 - Counter: `+ linha × nota ÷ 100` (linha de 25). Counterado, o espelho com a vitória do inimigo: `− linha × nota ÷ 100` (linha de 25).
 - Na mesa do Draft, com a API ligada: botões «Porta 55%» e «Pares: Mapa / Modo». As linhas de ajuste (0 a 50) estão em Ajustes → «Regras %».
 
@@ -47,3 +47,11 @@ Só composição, com o candidato na equipa (papéis e classes de `shared/draft.
 - Uma só linha: 25 = estes valores, 0 desliga, 50 = o dobro.
 
 Anti-tanque, dano ao cofre e paredes ficaram de fora, como decidido.
+
+## Porta desligada (v201)
+
+Sem a porta, os dois lados de um par contam, e o uso (os jogos do par) é o mesmo nos dois sentidos: não diz quem ganha, por isso anula-se.
+
+- Counter e counterado do mesmo inimigo ficam numa linha, com a soma. Mortis contra Rico (59,4% em 192 jogos do modo): counter +15,48, counterado −6,02, linha de **+9,46**. No cartão do Rico, o espelho: **−9,46**.
+- Alívio do ban e ameaça ao pick: `linha × (nota do outro − nota do candidato) ÷ 100`, nunca abaixo de 0. Banir quem perde contra o candidato não alivia nada.
+- Com a porta ligada nada muda: um par só pode passar os 55% de um dos lados (Mortis +15,48, Rico −15,48).
