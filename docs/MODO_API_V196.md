@@ -44,6 +44,7 @@ Só composição, com o candidato na equipa (papéis e classes de `shared/draft.
 
 - Com a equipa completa (dois aliados + ele): −15 se fica sem mid ou sem lane. Um flex conta para as duas.
 - −5 por cada aliado da mesma classe.
+- v202: com um aliado ou mais já escolhido, se a equipa ainda não tem mid, um mid ou um flex ganha +15; se não tem lane, uma lane ou um flex ganha +15. Um flex aliado conta para as duas.
 - Uma só linha: 25 = estes valores, 0 desliga, 50 = o dobro.
 
 Anti-tanque, dano ao cofre e paredes ficaram de fora, como decidido.

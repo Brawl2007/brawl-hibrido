@@ -300,7 +300,10 @@ describe("v198 · sinergia e anti-sinergia", () => {
       pickNumber: 3,
     });
     const nita = lista.find((e) => e.row.brawler === "Nita")!;
-    expect(nita.finalPoints).toBeCloseTo(nita.basePoints + 5.581, 3);
+    expect(nita.pontosApi!.ajustes.find((a) => a.regra === "sinergia")!.pontos).toBeCloseTo(5.581, 3);
+    // v202: com o Poco (mid) escolhido, a Nita também dá a lane que falta.
+    expect(nita.pontosApi!.ajustes.filter((a) => a.regra === "equilibrio").map((a) => [a.rotulo, a.pontos])).toEqual([["Dá a lane que falta", 15]]);
+    expect(nita.finalPoints).toBeCloseTo(nita.basePoints + 5.581 + 15, 3);
   });
 
   it("o painel tem a linha da sinergia (15 de fábrica)", () => {
@@ -397,9 +400,9 @@ describe("v200 · equilíbrio da equipa", () => {
     expect(descreverAjuste(mandy[1])).toBe("Classe repetida: Artilheiro: 2 aliados da mesma classe (Piper, Brock) → −10.00 pontos");
   });
 
-  it("o Bull (lane, Tank) e o Colt (flex) completam a equipa sem desconto; o Gus (mid, Suporte) só perde a lane", () => {
-    expect(equilibrio("Bull", ["Piper", "Brock"])).toEqual([]);
-    expect(equilibrio("Colt", ["Piper", "Brock"])).toEqual([]);
+  it("o Bull (lane, Tank) e o Colt (flex) dão a lane que falta: +15; o Gus (mid, Suporte) só perde a lane", () => {
+    expect(equilibrio("Bull", ["Piper", "Brock"])).toEqual([expect.objectContaining({ rotulo: "Dá a lane que falta", pontos: 15 })]);
+    expect(equilibrio("Colt", ["Piper", "Brock"])).toEqual([expect.objectContaining({ rotulo: "Dá a lane que falta", pontos: 15 })]);
     expect(soma(equilibrio("Gus", ["Piper", "Brock"]))).toBe(-15);
   });
 
@@ -431,7 +434,7 @@ describe("v200 · equilíbrio da equipa", () => {
     const mandy = lista.find((e) => e.row.brawler === "Mandy")!;
     expect(mandy.finalPoints).toBeCloseTo(mandy.basePoints - 25, 10);
     const bull = lista.find((e) => e.row.brawler === "Bull")!;
-    expect(bull.finalPoints).toBe(bull.basePoints);
+    expect(bull.finalPoints).toBeCloseTo(bull.basePoints + 15, 10);
     const html = renderToStaticMarkup(createElement(PainelDosPontosDaApi, { regras: REGRAS_DOS_PONTOS_DA_API, onChange: () => {}, onRepor: () => {} }));
     expect(html).toContain('id="pontos-api-equilibrio"');
   });
@@ -535,5 +538,48 @@ describe("v201 · porta desligada: uma linha por par, com a soma", () => {
     const botao = renderToStaticMarkup(createElement(InterruptoresDosPares, { regras: { ...REGRAS_DOS_PONTOS_DA_API, portaDoCounter: false }, onChange: () => {} }));
     expect(botao).toContain("diferença das vitórias");
     expect(botao).not.toContain("pouca vitória");
+  });
+});
+
+/*
+ * v202 — o equilíbrio também dá pontos: com um aliado ou mais já escolhido,
+ * se a equipa ainda não tem mid, um mid ou um flex ganha +15; se não tem lane,
+ * uma lane ou um flex ganha +15. Usa a mesma linha (25 = ×1). Os descontos da
+ * v200 ficam como estavam.
+ */
+describe("v202 · o equilíbrio dá pontos a quem preenche o que falta", () => {
+  const semPares = criarParesDaApi({ confrontos: [] });
+  const equilibrio = (candidato: string, aliados: string[], regras: Partial<RegrasDosPontosDaApi> = {}) =>
+    ajustesDaApi({ candidato, aliados, inimigos: [], pares: semPares, regras: { ...REGRAS_DOS_PONTOS_DA_API, ...regras }, papelDe: inferDraftRole, classeDe: getBrawlerClass })
+      .filter((ajuste) => ajuste.regra === "equilibrio");
+
+  it("com o Bull (lane) escolhido, falta o mid: o Piper (mid) e o Colt (flex) ganham +15, o Edgar (lane) não", () => {
+    const piper = equilibrio("Piper", ["Bull"]);
+    expect(piper).toEqual([expect.objectContaining({ regra: "equilibrio", com: "falta-mid", rotulo: "Dá o mid que falta", pontos: 15 })]);
+    expect(descreverAjuste(piper[0])).toBe("Dá o mid que falta: a equipa tem Lane (Bull) e ainda não tem mid → +15.00 pontos");
+    expect(equilibrio("Colt", ["Bull"])).toEqual([expect.objectContaining({ rotulo: "Dá o mid que falta", pontos: 15 })]);
+    expect(equilibrio("Edgar", ["Bull"]).filter((a) => a.pontos > 0)).toEqual([]);
+  });
+
+  it("com o Piper (mid) escolhido, falta a lane: o Bull e o Colt ganham +15, a Mandy (mid) não", () => {
+    expect(equilibrio("Bull", ["Piper"])).toEqual([expect.objectContaining({ com: "falta-lane", rotulo: "Dá a lane que falta", pontos: 15 })]);
+    expect(equilibrio("Colt", ["Piper"])).toEqual([expect.objectContaining({ rotulo: "Dá a lane que falta", pontos: 15 })]);
+    expect(equilibrio("Mandy", ["Piper"]).filter((a) => a.pontos > 0)).toEqual([]);
+  });
+
+  it("um flex aliado conta para as duas: nada falta; sem aliados também não há bónus", () => {
+    expect(equilibrio("Piper", ["Colt"]).filter((a) => a.pontos > 0)).toEqual([]);
+    expect(equilibrio("Bull", ["Colt"]).filter((a) => a.pontos > 0)).toEqual([]);
+    expect(equilibrio("Piper", [])).toEqual([]);
+  });
+
+  it("a mesma linha: 0 desliga, 50 dobra", () => {
+    expect(equilibrio("Piper", ["Bull"], { equilibrio: 0 })).toEqual([]);
+    expect(equilibrio("Piper", ["Bull"], { equilibrio: 50 })[0].pontos).toBe(30);
+  });
+
+  it("o painel diz que o equilíbrio também dá pontos", () => {
+    const html = renderToStaticMarkup(createElement(PainelDosPontosDaApi, { regras: REGRAS_DOS_PONTOS_DA_API, onChange: () => {}, onRepor: () => {} }));
+    expect(html).toContain("+15 a quem dá o mid ou a lane que falta");
   });
 });
