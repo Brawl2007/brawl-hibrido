@@ -44,7 +44,7 @@ const BARRAS_META: Array<{ chave: keyof AjustesMetaPick; nome: string; ajuda: st
   { chave: "topCounters", nome: "Counters que recebem bónus", ajuda: "Adaptação local: só os N melhores de cada inimigo recebem bónus. A ajuda pública do MetaPick descreve um limite de apresentação." },
 ];
 
-function Barra({ id, nome, ajuda, valor, min, max, passo, sufixo, onChange }: { id: string; nome: string; ajuda: string; valor: number; min: number; max: number; passo: number; sufixo: string; onChange: (valor: number) => void }) {
+export function Barra({ id, nome, ajuda, valor, min, max, passo, sufixo, onChange }: { id: string; nome: string; ajuda: string; valor: number; min: number; max: number; passo: number; sufixo: string; onChange: (valor: number) => void }) {
   const casas = passo < 1 ? 2 : 0;
   return (
     <label className="motor-barra" htmlFor={id} title={ajuda}>

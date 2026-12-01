@@ -89,7 +89,7 @@ describe("v196 · pontos base do modo API (líder do mapa = 100)", () => {
     expect(piperEscolhido[0].basePoints).toBeCloseTo((82.5 / MAXIMO) * 100, 10);
   });
 
-  it("ainda sem bónus nem desbónus: com aliados, inimigos e bans na mesa, os pontos finais são os base", () => {
+  it("sem os pares das partidas, aliados, inimigos e bans na mesa não mexem nos pontos: os finais são os base", () => {
     const comMesa = ranking(["Mandy", "Shelly", "Gale"], {
       allyRows: [linha("Mandy")], enemyRows: [linha("Shelly")], bannedNames: ["Gale"], pickNumber: 3, completedPickCount: 2,
     });
@@ -99,8 +99,8 @@ describe("v196 · pontos base do modo API (líder do mapa = 100)", () => {
       expect(entrada.draftScore).toBe(entrada.row.score);
       expect(entrada).not.toHaveProperty("api");
       expect(entrada).not.toHaveProperty("apiBan");
-      // O cartão mostra a conta: a nota do brawler e a do líder do mapa.
-      expect(entrada.pontosApi).toEqual({ score: entrada.row.score, scoreMaximo: MAXIMO });
+      // O cartão mostra a conta: a nota do brawler e a do líder do mapa (as regras estão em pontosDaApi.test.ts).
+      expect(entrada.pontosApi).toEqual({ score: entrada.row.score, scoreMaximo: MAXIMO, ajustes: [] });
     }
   });
 
