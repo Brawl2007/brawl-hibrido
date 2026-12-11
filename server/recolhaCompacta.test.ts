@@ -89,6 +89,20 @@ describe("a recolha conforme o armazenamento", () => {
     expect(fn.expirarPacotes).toHaveBeenCalledTimes(1);
   });
 
+  it("grava diferentes modos e mapas da API, mesmo antes de um mapa novo entrar no catálogo", async () => {
+    m.armazenamento = "compacto";
+    const modos = ["gemGrab", "knockout", "brawlBall", "bounty", "heist", "hotZone"];
+    m.historico = modos.map((mode, i) => ({
+      ...partidaRecente(),
+      event: { id: 15009990 + i, mode, map: `Mapa novo ${i}` },
+    }));
+
+    expect(await collectObservedRankedMatches("scheduled")).toMatchObject({ ok: true, battlesInserted: modos.length });
+    expect(fn.gravarEmPacotes).toHaveBeenCalledWith(modos.map((mode, i) => expect.objectContaining({
+      mapId: String(15009990 + i), mode: mode.toLowerCase(),
+    })));
+  });
+
   it("a_migrar: continua a gravar no histórico antigo, não o expira e avança a cópia", async () => {
     m.armazenamento = "a_migrar";
     await collectObservedRankedMatches("scheduled");

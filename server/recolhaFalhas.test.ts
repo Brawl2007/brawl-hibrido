@@ -106,7 +106,7 @@ describe("quantos jogadores se leem", () => {
     m.naAltura = Array.from({ length: 400 }, (_, i) => tag(i + 100));
     m.rankings = Array.from({ length: 200 }, (_, i) => tag(i + 1000));
     const r = await collectObservedRankedMatches("scheduled");
-    expect(r).toMatchObject({ ok: true, bolaDeNeve: { lidosDaLista: 211, lidosDosRankings: 29 } });
+    expect(r).toMatchObject({ ok: true, bolaDeNeve: { lidosDaLista: 220, lidosDosRankings: 20 } });
     expect(m.lidos).toHaveLength(240);
   });
 

@@ -25,7 +25,6 @@ import {
 } from "./db";
 import {
   LIMITE_DA_LISTA,
-  LUGARES_DA_BOLA_DE_NEVE,
   TEMPO_SEM_RANKED_PARA_SAIR_MS,
   escolherLeituras,
   normalizarTag,
@@ -73,9 +72,8 @@ export const TIPOS_DO_RANKED = new Set(["soloranked", "teamranked"]);
 
 /**
  * Onde ir buscar jogadores. Os melhores de cada país jogam o Ranked de topo;
- * cada recolha usa o global mais três países, em rotação, para não ler sempre
- * os mesmos. Desde a v160, metade dos lugares vai para a bola de neve
- * (`bolaDeNeve.ts`): os jogadores vistos nas partidas Ranked lidas.
+ * cada recolha usa o global mais três países, em rotação, para descobrir novos
+ * jogadores. A maior parte dos lugares vai para a bola de neve (`bolaDeNeve.ts`).
  */
 export const PAISES_DA_RECOLHA = ["BR", "US", "MX", "FR", "DE", "ES", "IT", "PT", "TR", "KR", "JP", "PL", "AR", "CL", "CO", "PE", "GB", "UA", "ID", "PH", "VN", "TH", "SA", "EG", "MA", "CA"] as const;
 

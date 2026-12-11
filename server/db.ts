@@ -1090,13 +1090,22 @@ export async function acrescentarJogadoresALista(tags: readonly string[], limite
   const db = await getDb();
   if (!db) return { acrescentados: 0, naLista: 0 };
   const [{ total }] = await db.select({ total: count() }).from(observedPlayers);
-  const cabem = Math.max(0, limite - Number(total));
-  const novos = Array.from(new Set(tags)).slice(0, cabem);
-  for (let i = 0; i < novos.length; i += 500) {
+  let cabem = limite - Number(total);
+  if (cabem <= 0 || !tags.length) return { acrescentados: 0, naLista: Number(total) };
+  const candidatos = Array.from(new Set(tags));
+  for (let i = 0; i < candidatos.length && cabem > 0; i += 500) {
+    const lote = candidatos.slice(i, i + 500);
+    const existentes = await db.select({ tag: observedPlayers.tag }).from(observedPlayers)
+      .where(inArray(observedPlayers.tag, lote));
+    const jaNaLista = new Set(existentes.map(({ tag }) => tag));
+    // Códigos já seguidos não ocupam vagas destinadas a novas descobertas.
+    const novos = lote.filter((tag) => !jaNaLista.has(tag)).slice(0, cabem);
+    if (!novos.length) continue;
     await db
       .insert(observedPlayers)
-      .values(novos.slice(i, i + 500).map((tag) => ({ tag })))
+      .values(novos.map((tag) => ({ tag })))
       .onDuplicateKeyUpdate({ set: { tag: sql`tag` } });
+    cabem -= novos.length;
   }
   const [{ depois }] = await db.select({ depois: count() }).from(observedPlayers);
   return { acrescentados: Number(depois) - Number(total), naLista: Number(depois) };
