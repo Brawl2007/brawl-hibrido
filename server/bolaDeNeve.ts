@@ -16,15 +16,15 @@
  * - Quem não jogou é lido cada vez menos: 1 h, 6 h, 1 dia, 3 dias.
  * - Sete dias sem Ranked, sai da lista. Se voltar a jogar, volta a entrar
  *   quando aparecer numa partida de outro.
- * - A lista tem um teto, e metade de cada recolha fica para os rankings.
+ * - A lista tem um teto e os rankings conservam lugares para descobrir jogadores.
  *
  * Este ficheiro só faz contas; ler e gravar fica em `db.ts` e na recolha.
  */
 
 /** Quantos jogadores a lista pode ter. Mais do que isto ficava à espera sem ser lido. */
-export const LIMITE_DA_LISTA = 50_000;
+export const LIMITE_DA_LISTA = 60_000;
 
-/** Quantos lugares de cada recolha vão para a lista (o resto é dos rankings). */
+/** Lugares da lista quando a chamada não indica a divisão da volta. */
 export const LUGARES_DA_BOLA_DE_NEVE = 60;
 
 /** Sem partidas Ranked durante este tempo, o jogador sai da lista. */

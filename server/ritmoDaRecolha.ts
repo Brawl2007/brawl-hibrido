@@ -17,10 +17,10 @@
 export type RitmoDaRecolha = { jogadores: number; concorrencia: number };
 
 export const RITMO_INICIAL: RitmoDaRecolha = { jogadores: 240, concorrencia: 10 };
-export const LIMITES_DO_RITMO = { jogadoresMin: 120, jogadoresMax: 720, concorrenciaMin: 4, concorrenciaMax: 12 } as const;
+export const LIMITES_DO_RITMO = { jogadoresMin: 120, jogadoresMax: 960, concorrenciaMin: 4, concorrenciaMax: 12 } as const;
 export const PASSO_DE_SUBIDA = 60;
 /** Parte mínima das leituras de cada volta que ficam para os rankings (descoberta de jogadores novos). */
-export const FRACAO_DOS_RANKINGS = 0.12;
+export const FRACAO_DOS_RANKINGS = 0.08;
 
 export type ResultadoDaLeitura = {
   /** Pedidos feitos à API nesta volta. */

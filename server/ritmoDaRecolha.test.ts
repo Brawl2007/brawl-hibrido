@@ -56,8 +56,9 @@ describe("ritmo da recolha", () => {
   });
 
   it("os rankings guardam sempre uma fatia para descobrir jogadores", () => {
-    expect(lugaresDaListaNaVolta(240)).toBe(240 - 29);
-    expect(lugaresDaListaNaVolta(720)).toBe(720 - 87);
-    expect(lugaresDaListaNaVolta(120)).toBe(105);
+    expect(lugaresDaListaNaVolta(240)).toBe(220);
+    expect(lugaresDaListaNaVolta(720)).toBe(662);
+    expect(lugaresDaListaNaVolta(960)).toBe(883);
+    expect(lugaresDaListaNaVolta(120)).toBe(110);
   });
 });

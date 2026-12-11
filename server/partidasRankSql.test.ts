@@ -10,6 +10,21 @@ function consulta(indice = client.query.mock.calls.length - 1) {
   const [opcoes, params] = client.query.mock.calls[indice] as [{ sql: string }, unknown[]];
   return { sql: opcoes.sql, params };
 }
+
+it("preenche a vaga da bola de neve mesmo quando os primeiros candidatos já estão na lista", async () => {
+  const db = await import("./db");
+  client.query.mockResolvedValueOnce([[[59_999]], []])
+    .mockResolvedValueOnce([[["#222"], ["#999"]], []])
+    .mockResolvedValueOnce([{ affectedRows: 1 }, []])
+    .mockResolvedValueOnce([[[60_000]], []]);
+
+  await expect(db.acrescentarJogadoresALista(["#222", "#999", "#PPP", "#PPP", "#YYY"], 60_000))
+    .resolves.toEqual({ acrescentados: 1, naLista: 60_000 });
+  expect(consulta(1).params).toEqual(["#222", "#999", "#PPP", "#YYY"]);
+  expect(consulta(2).sql).toMatch(/^insert into `observed_players`/i);
+  expect(consulta(2).params).toEqual(["#PPP"]);
+});
+
 describe("consultas reais do ORM para ranks na TiDB", () => {
   it("ordena IDs sem carregar equipas no join e parametriza todos os filtros", async () => {
     const db = await import("./db");
